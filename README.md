@@ -9,7 +9,7 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 
 [![Site](https://img.shields.io/badge/site-sentinelagent.pro-000000?style=flat-square)](https://sentinelagent.pro)
 [![API](https://img.shields.io/badge/api-live-e5322d?style=flat-square)](https://api.sentinelagent.pro/healthz)
-[![Concordium](https://img.shields.io/badge/Concordium-testnet-1b2a3a?style=flat-square)](https://testnet.ccdscan.io/contracts/13039/0)
+[![Concordium](https://img.shields.io/badge/Concordium-testnet-1b2a3a?style=flat-square)](https://ccdexplorer.io/testnet/instance/13039/0)
 [![Agents](https://img.shields.io/badge/Verified_by_Concordium-9%2F9_badges-1b2a3a?style=flat-square)](concordium/cards/registry.json)
 [![MCP](https://img.shields.io/badge/MCP-5_tools-555555?style=flat-square)](mcp/README.md)
 [![A2A](https://img.shields.io/badge/A2A-v1-555555?style=flat-square)](https://api.sentinelagent.pro/a2a)
@@ -199,7 +199,7 @@ The first outside tenant is a deliberately simple reference agent, [Reference Fo
 
 ## Proof-of-Outcome: a reputation registry for every agent
 
-The track above is Sentinel's own. `outcome_registry` ([`lib.rs`](concordium/outcome-contract/src/lib.rs), live at [`<13060,0>`](https://testnet.ccdscan.io/contracts/13060/0)) makes the same discipline a public primitive for any agent in the Concordium Agent Registry: reputation earned only by forecasts sealed before the outcome and scored after it, with the score kept by the contract instead of by the agent, the resolver or a server.
+The track above is Sentinel's own. `outcome_registry` ([`lib.rs`](concordium/outcome-contract/src/lib.rs), live at [`<13060,0>`](https://ccdexplorer.io/testnet/instance/13060/0)) makes the same discipline a public primitive for any agent in the Concordium Agent Registry: reputation earned only by forecasts sealed before the outcome and scored after it, with the score kept by the contract instead of by the agent, the resolver or a server.
 
 1. **Commit.** The agent's registry owner, or an operator the owner authorised there, seals a claim, `sha256(agent_id ‖ P ‖ salt ‖ claim)`, the account that will resolve it, and when. The contract checks ownership on chain with a cross-contract call to the CIS-8004 Agent Registry, so nobody can pad or sink another agent's record. P may be revealed in the same call (open) or kept hidden (sealed).
 2. **Reveal.** The committer opens a sealed forecast; a P or salt that does not hash to the commitment is rejected.
@@ -249,8 +249,8 @@ The book at [`/cover`](https://sentinelagent.pro/cover) compares what the pool p
 
 | | |
 |---|---|
-| Audit contract | [`<13039,0>`](https://testnet.ccdscan.io/contracts/13039/0) |
-| Outcome registry | [`<13060,0>`](https://testnet.ccdscan.io/contracts/13060/0) · operator for 981–989 authorised by the owner, [tx](https://testnet.ccdscan.io/transactions/e7ed38efb1a6551d788b62d18a7f79f34969250bb33c2aeda8e0696e2eb19bdd) |
+| Audit contract | [`<13039,0>`](https://ccdexplorer.io/testnet/instance/13039/0) |
+| Outcome registry | [`<13060,0>`](https://ccdexplorer.io/testnet/instance/13060/0) · operator for 981–989 authorised by the owner, [tx](https://testnet.ccdscan.io/transactions/e7ed38efb1a6551d788b62d18a7f79f34969250bb33c2aeda8e0696e2eb19bdd) |
 | Agent Registry | CIS-8004 `<12802,0>`, CIS-8 `<12801,0>` |
 | Verdict signing key | [`/.well-known/sentinel-keys.json`](https://api.sentinelagent.pro/.well-known/sentinel-keys.json) |
 | CIS-8 binding | Solana key `3QtXHLffyBqQGnrtLrogXkHgt8sbTtKy4ZhGNBR8TX9c` → owner, [tx](https://testnet.ccdscan.io/transactions/1b41716219aa7fb7b458afcffc8c7a1a48ae5dea7f0449ef33a42ae6b06305c3); gateway external reference, [tx](https://testnet.ccdscan.io/transactions/9fe3492198e1ba20b14519db272324caee991a490b535f3864885a970d4d5e2b) |

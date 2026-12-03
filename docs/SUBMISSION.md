@@ -58,7 +58,7 @@ Script below.
 
 ### 4. Explorer links
 
-- Audit contract `<13039,0>`: https://testnet.ccdscan.io/contracts/13039/0 (open the same contract on CCDExplorer and paste that URL in the form)
+- Audit contract `<13039,0>`: https://ccdexplorer.io/testnet/instance/13039/0 (open the same contract on CCDExplorer and paste that URL in the form)
 - First automatic refund: transaction `37b8b592…` (full hash in the README)
 - Gateway agent badge: https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9XuYWbM5LAuY1BXBRN?network=testnet
 

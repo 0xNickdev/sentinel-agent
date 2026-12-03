@@ -48,7 +48,8 @@ export function accountFromEnv(prefix: string): Account | null {
 export interface TxResult { hash: string; blockHash: string; explorer: string; summary: NonNullable<BlockItemSummaryInBlock['summary']> }
 
 export const explorerTx = (network: Network, hash: string) => `https://${network === 'mainnet' ? '' : 'testnet.'}ccdscan.io/transactions/${hash}`;
-export const explorerContract = (network: Network, index: number, subindex = 0) => `https://${network === 'mainnet' ? '' : 'testnet.'}ccdscan.io/contracts/${index}/${subindex}`;
+// CCDScan has no /contracts/ path (404): contracts open in its drawer, addressed by query parameters.
+export const explorerContract = (network: Network, index: number, subindex = 0) => `https://${network === 'mainnet' ? '' : 'testnet.'}ccdscan.io/?dcount=1&dentity=contract&dcontractAddressIndex=${index}&dcontractAddressSubIndex=${subindex}`;
 
 /**
  * One transaction at a time per account: the next nonce is read from the node, so two sends from the same account
