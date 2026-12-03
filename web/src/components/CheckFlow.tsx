@@ -127,8 +127,9 @@ function pushLine(lines: string[], delta: string): string[] {
 function HeroCopy() {
   return (
     <div className="text-center mb-10">
-      <h2 className="display uppercase text-[clamp(40px,9vw,112px)] select-none">Is it a <span className="text-accent">rug?</span></h2>
-      <p className="mt-5 md:mt-7 text-fg-3 font-light text-base md:text-lg max-w-2xl mx-auto leading-relaxed">Seven specialist agents read the chain, an advocate argues the other side, a judge decides. Every agent is <span className="text-fg">Verified by Concordium</span>; every verdict is hashed on-chain, signed post-quantum, then graded against what actually happened.</p>
+      <p className="mono text-[11px] uppercase tracking-[0.14em] text-fg-4 mb-4">Graded agent #1 · try it</p>
+      <h2 className="display uppercase text-[clamp(36px,7vw,88px)] select-none">Is it a <span className="text-accent">rug?</span></h2>
+      <p className="mt-5 md:mt-7 text-fg-3 font-light text-base md:text-lg max-w-2xl mx-auto leading-relaxed">Sentinel&apos;s own first agent, graded like any other. Seven specialist agents read the chain, an advocate argues the other side, a judge decides. Every agent is <span className="text-fg">Verified by Concordium</span>; every verdict is hashed on-chain, signed post-quantum, then graded against what actually happened.</p>
     </div>
   );
 }

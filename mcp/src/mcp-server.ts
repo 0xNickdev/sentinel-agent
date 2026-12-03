@@ -203,11 +203,11 @@ export function createMcpServer(o: McpOptions): McpServer {
     const trust = o.trust;
     server.registerTool('sentinel_should_i_pay', {
       title: 'Should I pay this agent?',
-      description: 'Before paying any agent in the Concordium Agent Registry, ask Sentinel. It reads three things nobody can self-report: (1) the agent\'s track record of forecasts sealed on Concordium before the outcome and graded after it (Brier, skill vs base rate, Wilson interval), (2) paid trust: max-flow over the payment graph between registered agents, where trust only flows out of accounts that hold a valid Verified by Concordium badge (and your own account, if you pass `buyer`), so a ring that pays itself earns nothing, (3) seller traps in its payment history (duplicate settlements, prices far above its usual one). Returns pay / pay_with_bond / do_not_pay, a 0-100 score with every component and reason, a spend cap and the bond to demand, and a sha256 digest of the whole answer for your audit log. Free.',
+      description: 'Before paying any agent in the Concordium Agent Registry, ask Sentinel. It reads three things nobody can self-report: (1) the agent\'s track record of forecasts sealed on Concordium before the outcome and graded after it (Brier, skill vs base rate, Wilson interval), (2) paid trust: max-flow over the payment graph between registered agents, where trust only flows out of accounts that hold a valid Verified by Concordium badge, so a ring that pays itself earns nothing, (3) seller traps in its payment history (duplicate settlements, prices far above its usual one). Returns pay / pay_with_bond / do_not_pay, a 0-100 score with every component and reason, a spend cap and the bond to demand, and a sha256 digest of the whole answer for your audit log. Free.',
       inputSchema: {
         agentId: z.number().int().nonnegative().describe('Agent Registry (CIS-8004) token id of the agent you are about to pay'),
         priceCcd: z.number().positive().optional().describe('what it asks, in CCD; turns the spend cap and bond into amounts'),
-        buyer: z.string().optional().describe('your Concordium account: agents you have paid before become part of your trust seed'),
+        buyer: z.string().optional().describe('your Concordium account: how much of the agent\'s income traces back to you is reported as paidTrustFromBuyer; it never changes the score'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     }, async ({ agentId, priceCcd, buyer }) => {

@@ -5,6 +5,7 @@
 // and how many have any outcome-graded record at all.
 //
 // The network-facing collectors take an injected fetch so the aggregation stays pure and testable.
+import { readCapped, safeFetch, UnsafeUrlError } from './safe-fetch.js';
 import { createHash } from 'node:crypto';
 import { callRegistryTool, type Network } from './registry.js';
 
@@ -26,7 +27,7 @@ export interface CardFacts {
   x402: boolean;
 }
 
-export type CardFetch = { ok: true; sha256: string; facts: CardFacts } | { ok: false; reason: 'http' | 'timeout' | 'network' | 'not_json'; status?: number };
+export type CardFetch = { ok: true; sha256: string; facts: CardFacts } | { ok: false; reason: 'http' | 'timeout' | 'network' | 'not_json' | 'unsafe' | 'too_large'; status?: number };
 
 export interface AgentAuditRow {
   tokenId: number;
@@ -65,20 +66,25 @@ export function cardFacts(json: unknown): CardFacts {
   return { name: typeof c.name === 'string' ? c.name : null, endpoints: [...endpoints].slice(0, 4), hasBadge, x402 };
 }
 
-export async function fetchCard(uri: string, f: typeof fetch = fetch, timeoutMs = 8_000): Promise<CardFetch> {
+/**
+ * Fetch a registrant's card. URIs are written by strangers, so only public http(s) hosts are fetched
+ * (see safe-fetch.ts) and at most 1 MB is read. `f` is injectable for tests and then trusted as is.
+ */
+export async function fetchCard(uri: string, f?: typeof fetch, timeoutMs = 8_000): Promise<CardFetch> {
   let res: Response;
-  try { res = await f(uri, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' }); }
-  catch (e) { return { ok: false, reason: e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network' }; }
-  if (!res.ok) return { ok: false, reason: 'http', status: res.status };
-  const bytes = new Uint8Array(await res.arrayBuffer());
+  try { res = f ? await f(uri, { signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' }) : await safeFetch(uri, { timeoutMs }); }
+  catch (e) { return { ok: false, reason: e instanceof UnsafeUrlError ? 'unsafe' : e instanceof Error && e.name === 'TimeoutError' ? 'timeout' : 'network' }; }
+  if (!res.ok) { await res.body?.cancel(); return { ok: false, reason: 'http', status: res.status }; }
+  let bytes: Uint8Array;
+  try { bytes = await readCapped(res, 1 << 20); } catch { return { ok: false, reason: 'too_large' }; }
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   try { return { ok: true, sha256, facts: cardFacts(JSON.parse(new TextDecoder().decode(bytes))) }; }
   catch { return { ok: false, reason: 'not_json' }; }
 }
 
-/** An endpoint is live when it answers HTTP at all below 500: auth walls and 402 paywalls count as live. */
-export async function endpointLive(url: string, f: typeof fetch = fetch, timeoutMs = 6_000): Promise<boolean> {
-  try { const r = await f(url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' }); await r.body?.cancel(); return r.status < 500; }
+/** An endpoint is live when it answers HTTP at all below 500: auth walls and 402 paywalls count as live. Public hosts only. */
+export async function endpointLive(url: string, f?: typeof fetch, timeoutMs = 6_000): Promise<boolean> {
+  try { const r = f ? await f(url, { method: 'GET', signal: AbortSignal.timeout(timeoutMs), redirect: 'follow' }) : await safeFetch(url, { timeoutMs }); await r.body?.cancel(); return r.status < 500; }
   catch { return false; }
 }
 

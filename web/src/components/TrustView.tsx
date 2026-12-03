@@ -28,10 +28,11 @@ interface ShouldIPay {
   badge: { valid: boolean; cardMatches: boolean; issues: string[] };
   trackRecord: TrackRecord | null; sealedElsewhere: TrackRecord | null;
   paidTrust: { flow: number; inbound: number; reachableShare: number; payers: number; seeds: number } | null;
+  paidTrustFromBuyer?: { flow: number; inbound: number; reachableShare: number; payers: number; seeds: number } | null;
   traps: { repeatCharges: number; aboveQuote: number; inbound: number } | null;
   decision: { decision: Decision; score: number; spendCapMultiple: number; bondShare: number; reasons: string[]; components: { record: number; paid: number; identity: number; penalties: number } };
   price: { microCcd: number | string | null; spendCapMicroCcd: number | string | null; bondMicroCcd: number | string | null };
-  evidence: { graphAt: string | number | null; graphPayments: number | null; seeds: number | null; buyerSeeded: boolean | null; auditAt: string | number | null; forecastsSource: string | null };
+  evidence: { graphAt: string | number | null; graphPayments: number | null; seeds: number | null; buyer?: string | null; auditAt: string | number | null; forecastsSource: string | null };
   at: string | number; digest: string;
 }
 interface AuditResp { audit: RegistryAudit | null; paymentGraph: { at: string | number; accounts: number; payments: number; sponsored: number; edges: number; seeds: number } | null }
@@ -226,7 +227,7 @@ function Result({ d }: { d: ShouldIPay }) {
               <Kv k="Inbound" v={String(d.traps.inbound)} />
             </dl>
           ) : <p className="mt-4 text-sm text-fg-3">No payment history to check for traps.</p>}
-          <p className="mt-4 text-[11px] text-fg-4 mono">trust flows only from accounts holding a valid Verified by Concordium badge{d.evidence.buyerSeeded ? " · your account is a seed" : ""}</p>
+          <p className="mt-4 text-[11px] text-fg-4 mono">trust flows only from accounts holding a valid Verified by Concordium badge{d.paidTrustFromBuyer && d.paidTrustFromBuyer.inbound > 0 ? ` · ${Math.round(d.paidTrustFromBuyer.reachableShare * 100)}% of its income traces back to your account (shown, not scored)` : ""}</p>
         </Card>
       </div>
 

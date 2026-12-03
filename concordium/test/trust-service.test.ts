@@ -88,10 +88,13 @@ describe('TrustService.assess', () => {
     expect(r.price.bondMicroCcd).toBeGreaterThan(0);
   });
 
-  it('lets the buyer seed its own trust', async () => {
+  it('reports flow from the buyer but never scores it (a seller could name its own sybil)', async () => {
+    const plain = await svc().assess(2);
     const r = await svc().assess(2, { buyer: 'SYB1' });
-    expect(r.evidence.buyerSeeded).toBe(true);
-    expect(r.paidTrust?.flow).toBeGreaterThan(0);
+    expect(r.evidence.buyer).toBe('SYB1');
+    expect(r.paidTrustFromBuyer?.flow).toBeGreaterThan(0);
+    expect(r.paidTrust).toEqual(plain.paidTrust);
+    expect(r.decision.score).toBe(plain.decision.score);
   });
 
   it('refuses revoked and unknown agents', async () => {

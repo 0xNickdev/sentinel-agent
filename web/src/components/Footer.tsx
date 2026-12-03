@@ -22,7 +22,12 @@ export function Footer() {
       off.width = Math.ceil(w / pitch); off.height = Math.ceil(h / pitch);
       const o = off.getContext("2d")!;
       o.fillStyle = "#fff"; o.textBaseline = "middle"; o.textAlign = "center";
-      o.font = `800 ${Math.round(off.height * 1.05)}px ${getComputedStyle(document.documentElement).getPropertyValue("--font-unbounded") || "monospace"}`;
+      const family = getComputedStyle(document.documentElement).getPropertyValue("--font-unbounded") || "monospace";
+      // Fit both ways: the word's height to the canvas, and its width to 94% of it (a wide display face overflows otherwise).
+      let size = Math.round(off.height * 1.05);
+      o.font = `800 ${size}px ${family}`;
+      const fit = (off.width * 0.94) / Math.max(1, o.measureText("SENTINEL").width);
+      if (fit < 1) { size = Math.floor(size * fit); o.font = `800 ${size}px ${family}`; }
       o.fillText("SENTINEL", off.width / 2, off.height / 2);
       const img = o.getImageData(0, 0, off.width, off.height).data;
       points = [];

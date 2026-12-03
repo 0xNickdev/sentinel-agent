@@ -32,14 +32,20 @@ export function parseTransfers(txs: ProxyTx[]): Payment[] {
   return out;
 }
 
-export async function accountTransfers(network: Exclude<Network, 'devnet'>, account: string, opts: { fetch?: typeof fetch; maxPages?: number } = {}): Promise<Payment[]> {
+/**
+ * An account's CCD transfers, newest first, up to `maxPages` × 1000 transactions. When the history is longer,
+ * `onTruncated` is called: the oldest transfers are then missing and the graph says so (`truncated`).
+ */
+export async function accountTransfers(network: Exclude<Network, 'devnet'>, account: string, opts: { fetch?: typeof fetch; maxPages?: number; onTruncated?: () => void } = {}): Promise<Payment[]> {
   const f = opts.fetch ?? fetch;
   const out: Payment[] = [];
   let from: number | undefined;
-  for (let page = 0; page < (opts.maxPages ?? 5); page++) {
+  const maxPages = opts.maxPages ?? 20;
+  for (let page = 0; ; page++) {
+    if (page >= maxPages) { opts.onTruncated?.(); break; }
     const url = `${WALLET_PROXY[network]}/v1/accTransactions/${account}?limit=1000&order=descending${from != null ? `&from=${from}` : ''}`;
     let res = await f(url, { signal: AbortSignal.timeout(20_000) });
-    for (let retry = 1; res.status >= 500 && retry <= 3; retry++) { await new Promise(r => setTimeout(r, 1_000 * retry)); res = await f(url, { signal: AbortSignal.timeout(20_000) }); }
+    for (let retry = 1; (res.status >= 500 || res.status === 429) && retry <= 3; retry++) { await new Promise(r => setTimeout(r, 1_000 * retry)); res = await f(url, { signal: AbortSignal.timeout(20_000) }); }
     if (!res.ok) throw new Error(`wallet-proxy ${account.slice(0, 8)}…: HTTP ${res.status}`);
     const body = await res.json() as { count: number; limit: number; transactions: ProxyTx[] };
     out.push(...parseTransfers(body.transactions));
@@ -58,6 +64,8 @@ export interface PaymentGraph {
   payments: Payment[];
   /** accounts whose history could not be read; a run with many failures is not a picture of the chain */
   failed?: number;
+  /** accounts with more history than was read: their oldest transfers are not in the graph */
+  truncated?: number;
 }
 
 /** Accounts tied to registry agents: the owner, and the payment wallet when one is set. */
@@ -72,11 +80,11 @@ export function agentAccounts(agents: RegistryAgent[]): Map<string, number[]> {
 export async function collectPaymentGraph(network: Exclude<Network, 'devnet'>, agents: RegistryAgent[], opts: { fetch?: typeof fetch; log?: (m: string) => void; concurrency?: number } = {}): Promise<PaymentGraph> {
   const accounts = agentAccounts(agents);
   const seen = new Map<string, Payment>();
-  let done = 0, failed = 0;
+  let done = 0, failed = 0, truncated = 0;
   await pool([...accounts.keys()], opts.concurrency ?? 8, async acc => {
-    try { for (const p of await accountTransfers(network, acc, opts.fetch ? { fetch: opts.fetch } : {})) if (accounts.has(p.from) && accounts.has(p.to)) seen.set(p.tx, p); }
+    try { for (const p of await accountTransfers(network, acc, { ...(opts.fetch ? { fetch: opts.fetch } : {}), onTruncated: () => { truncated++; opts.log?.(`  ${acc.slice(0, 8)}…: history longer than read, oldest transfers left out`); } })) if (accounts.has(p.from) && accounts.has(p.to)) seen.set(p.tx, p); }
     catch (e) { failed++; opts.log?.(`  ${e instanceof Error ? e.message : e}`); }
     if (++done % 100 === 0) opts.log?.(`  histories ${done}/${accounts.size}`);
   });
-  return { network, at: new Date().toISOString(), accounts: accounts.size, agentsByAccount: Object.fromEntries(accounts), payments: [...seen.values()].sort((a, b) => a.at - b.at), failed };
+  return { network, at: new Date().toISOString(), accounts: accounts.size, agentsByAccount: Object.fromEntries(accounts), payments: [...seen.values()].sort((a, b) => a.at - b.at), failed, truncated };
 }

@@ -34,10 +34,12 @@ export interface Assessment {
   /** the same record from Sentinel-sealed forecasts outside the outcome registry, when there are any */
   sealedElsewhere: TrackRecord | null;
   paidTrust: PaidTrust | null;
+  /** flow traced from the `buyer` account alone: shown to the buyer, never part of the score */
+  paidTrustFromBuyer: PaidTrust | null;
   traps: TrapSignals | null;
   decision: ShouldIPay;
   price: { microCcd: number | null; spendCapMicroCcd: number | null; bondMicroCcd: number | null };
-  evidence: { graphAt: string | null; graphPayments: number; seeds: number; buyerSeeded: boolean; auditAt: string | null; forecastsSource: string };
+  evidence: { graphAt: string | null; graphPayments: number; graphTruncatedAccounts: number; seeds: number; buyer: string | null; auditAt: string | null; forecastsSource: string };
   at: string;
   /** sha256 over the canonical JSON of everything above: anchor it to make the answer an Art. 12 record */
   digest: string;
@@ -232,8 +234,12 @@ export class TrustService {
     const elsewhere = this.extraRecord(tokenId, this.o.extraForecasts?.() ?? []);
     // Use whichever record has more graded calls; both are sealed before the outcome.
     const record = [onChain, elsewhere].filter((r): r is TrackRecord => !!r).sort((x, y) => y.n - x.n)[0] ?? null;
-    const seeds = [...this.seedOwners, ...(opts.buyer ? [opts.buyer] : [])];
+    // The decision is seeded only by owners holding a valid badge. `buyer` comes from the query string, so anyone
+    // can put any account there (a seller could share a link seeded by its own sybil); flow from the buyer is
+    // reported beside the decision for the buyer's own judgement and never changes the score.
+    const seeds = this.seedOwners;
     const trust = a && this.graph ? paidTrust(this.edges, seeds, accounts) : null;
+    const fromBuyer = a && this.graph && opts.buyer ? paidTrust(this.edges, [opts.buyer], accounts) : null;
     const traps = a && this.graph ? trapSignals(this.graph.payments, accounts) : null;
     const decision = decide({ registered: !!a, active: a?.status === 'Active', badgeValid: badge.valid, cardMatches: badge.cardMatches, record, trust, traps });
     const price = opts.priceMicroCcd ?? null;
@@ -243,9 +249,9 @@ export class TrustService {
       agent: { tokenId, registered: !!a, status: a?.status ?? null, owner: a?.owner_account ?? null, wallet: a?.agent_wallet ?? null, uri: a?.agent_uri ?? null },
       badge: { valid: badge.valid, cardMatches: badge.cardMatches, issues: badge.issues },
       trackRecord: onChain, sealedElsewhere: elsewhere,
-      paidTrust: trust, traps, decision,
+      paidTrust: trust, paidTrustFromBuyer: fromBuyer, traps, decision,
       price: { microCcd: price, spendCapMicroCcd: price == null ? null : price * decision.spendCapMultiple, bondMicroCcd: price == null ? null : Math.round(price * decision.bondShare) },
-      evidence: { graphAt: this.graph?.at ?? null, graphPayments: this.graph?.payments.length ?? 0, seeds: seeds.length, buyerSeeded: !!opts.buyer, auditAt: this.audit?.at ?? null, forecastsSource: this.o.outcomeContractLabel ?? 'outcome_registry' },
+      evidence: { graphAt: this.graph?.at ?? null, graphPayments: this.graph?.payments.length ?? 0, graphTruncatedAccounts: this.graph?.truncated ?? 0, seeds: seeds.length, buyer: opts.buyer ?? null, auditAt: this.audit?.at ?? null, forecastsSource: this.o.outcomeContractLabel ?? 'outcome_registry' },
       at: new Date(this.now()).toISOString(),
     };
     return { ...body, digest: canonicalDigest(body) };
