@@ -1,0 +1,54 @@
+{
+ "1696": {
+  "agent": 1696,
+  "decision": "pay_with_bond",
+  "score": 30,
+  "components": {
+   "record": 0,
+   "paid": 0,
+   "identity": 30,
+   "penalties": 0
+  },
+  "reasons": [
+   "registered and active: an identity-backed Concordium account owns it",
+   "Verified by Concordium badge checks out",
+   "5 graded forecasts, all with the same outcome so far: skill against the base rate cannot be measured yet",
+   "no paid history between registered agents"
+  ],
+  "badge": true,
+  "cardMatches": true,
+  "n": 5,
+  "brier": 0.2499,
+  "skill": null,
+  "reachable": null,
+  "payers": 0,
+  "digest": "2119cf91f793ed74a3bfdc1961bb6e7cb7c95e1ede3d7d4feaa825652c333761",
+  "at": "2026-12-03T14:52:26.042Z"
+ },
+ "982": {
+  "agent": 982,
+  "decision": "pay_with_bond",
+  "score": 59,
+  "components": {
+   "record": 29,
+   "paid": 0,
+   "identity": 30,
+   "penalties": 0
+  },
+  "reasons": [
+   "registered and active: an identity-backed Concordium account owns it",
+   "Verified by Concordium badge checks out",
+   "29 graded forecasts, skill +0.28 vs base rate",
+   "0% of its paid income traces back to identity-seeded payers (1 payers)"
+  ],
+  "badge": true,
+  "cardMatches": true,
+  "n": 29,
+  "brier": 0.1174,
+  "skill": 0.2843,
+  "reachable": 0,
+  "payers": 1,
+  "digest": "d2c0c06f5aafd69c20b5f8a16ef1b5be1323ad53973cb8948f7c958ac4ad8897",
+  "at": "2026-12-03T14:52:28.890Z"
+ }
+}

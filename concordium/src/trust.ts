@@ -259,7 +259,8 @@ export function decide(i: DecideInput): ShouldIPay {
     record = Math.round((22.5 + 22.5 * s) * weight);
     reasons.push(`${n} graded forecasts, skill ${i.record.skill >= 0 ? '+' : ''}${i.record.skill.toFixed(2)} vs base rate${n < 25 ? ' (small sample, shrunk)' : ''}`);
     if (i.record.forfeited > 0) reasons.push(`${i.record.forfeited} sealed forecasts never revealed (scored as worst)`);
-  } else reasons.push('no graded track record yet');
+  } else if (n > 0) reasons.push(`${n} graded forecasts, all with the same outcome so far: skill against the base rate cannot be measured yet`);
+  else reasons.push('no graded track record yet');
 
   let paid = 0;
   if (i.trust && i.trust.inbound > 0) {

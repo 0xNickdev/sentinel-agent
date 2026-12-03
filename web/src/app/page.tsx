@@ -3,6 +3,8 @@ import { AgentCards } from "@/components/AgentCards";
 import { CheckFlow } from "@/components/CheckFlow";
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
+import { ScannerHero } from "@/components/ScannerHero";
+import { TrustStory } from "@/components/TrustStory";
 import { LaunchFeed } from "@/components/LaunchFeed";
 import { Pricing } from "@/components/Pricing";
 import { StatStrip } from "@/components/StatStrip";
@@ -13,6 +15,10 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
   const { mint, fresh, n } = await searchParams;
   return (
     <>
+      <ScannerHero />
+
+      <TrustStory />
+
       <Hero />
 
       <CheckFlow initialMint={mint ?? ""} fresh={fresh === "1"} nonce={n ?? ""} />

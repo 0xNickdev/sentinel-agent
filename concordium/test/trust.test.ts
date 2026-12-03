@@ -108,3 +108,12 @@ describe('decide', () => {
     expect(d.reasons.some(r => r.includes('repeat the same payer'))).toBe(true);
   });
 });
+
+describe('decide: a record with one-sided outcomes', () => {
+  it('says the skill is not measurable instead of claiming no record', () => {
+    const d = decide({ registered: true, active: true, badgeValid: true, cardMatches: true, record: { n: 5, skill: null, forfeited: 0 } as never, trust: null, traps: null });
+    expect(d.components.record).toBe(0);
+    expect(d.reasons.some(r => r.includes('5 graded forecasts, all with the same outcome'))).toBe(true);
+    expect(d.reasons).not.toContain('no graded track record yet');
+  });
+});
