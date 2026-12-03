@@ -71,3 +71,38 @@ describe('ClaimResolver', () => {
     expect(r.posted).toHaveLength(2);
   });
 });
+
+describe('claims whose outcome was known at commit', () => {
+  it('are never resolved', async () => {
+    const claim = priceClaim({ source: 'coinbase', product: 'BTC-USD', threshold: 52_300, at: START + 10 });
+    // sealed inside the very minute it is about
+    expect(await resolvePrice(fc(1, claim, { committedAt: START + 5 }), START + 200, coinbase(53_000))).toBeNull();
+    // a claim time after the contract's resolves_at
+    expect(await resolvePrice(fc(2, claim, { resolvesAt: START }), START + 200, coinbase(53_000))).toBeNull();
+  });
+});
+
+describe('ClaimResolver with a failing batch', () => {
+  it('retries one by one so a single bad item does not block the rest', async () => {
+    const claim = priceClaim({ source: 'coinbase', product: 'BTC-USD', threshold: 52_300, at: START + 10 });
+    const forecasts = [fc(0, claim), fc(1, claim), fc(2, claim)];
+    const calls: string[] = [];
+    const chain = {
+      count: async () => forecasts.length,
+      forecasts: async (from: number, limit: number) => forecasts.slice(from, from + limit),
+      resolve: async (_a: Account, items: Array<{ seq: number }>) => {
+        if (items.some(i => i.seq === 1)) throw new Error('already resolved');
+        calls.push(items.map(i => i.seq).join(','));
+        return { txHash: 'aa'.repeat(32) };
+      },
+      forfeit: async () => ({ txHash: 'bb'.repeat(32) }),
+    } as unknown as OutcomeChain;
+    const r = new ClaimResolver({ chain, account: { address: { toString: () => 'ME' } } as unknown as Account, fetch: coinbase(53_000), now: () => START + 200 });
+    expect(await r.tick()).toEqual({ resolved: 2, forfeited: 0 });
+    expect(calls).toEqual(['0', '2']);
+    // the failed one backs off instead of being retried every minute
+    calls.length = 0;
+    expect(await r.tick()).toEqual({ resolved: 2, forfeited: 0 });
+    expect(calls).toEqual(['0,2']);
+  });
+});

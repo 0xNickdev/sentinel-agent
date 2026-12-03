@@ -75,7 +75,7 @@
  "comparison": {
   "erc8004LiveEndpointPct": "3\u201315%",
   "erc8004SybilReviewerPct": "59\u201391%",
-  "source": "arXiv:2606.26028, \"Can Trustless Agents Be Trusted?\" (ETH, BSC, Base)"
+  "source": "published ERC-8004 ecosystem measurements (Ethereum, BSC, Base)"
  },
  "badgeOwnersChecked": 235,
  "badgeOwnerCap": 250

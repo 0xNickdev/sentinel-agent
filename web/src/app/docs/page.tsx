@@ -35,9 +35,11 @@ const TOOLS: Array<[string, string, string]> = [
 ];
 const A2A = `POST /a2a\nA2A-Version: 1.0\n\n{"jsonrpc":"2.0","id":1,"method":"SendStreamingMessage","params":{"message":{"messageId":"m1","role":"ROLE_USER","parts":[{"data":{"mint":"Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU"}}]}}}\n\n→ task · statusUpdate (one per specialist) · artifactUpdate { verdict } · statusUpdate COMPLETED`;
 const AUDIT = `sentinel_audit.record { digest: [u8;32], chain, subject, verdict, risk_score: u8, agent_ids: [u64], observed_at: u64 } → seq\nsentinel_audit.view(seq) → Record · count() · info()\nsentinel_audit.grade  { seq, horizon: u32, labels, rugged, liquidity_bps: u16, price_bps: u16, observed_at }\n                      (once per horizon; the record itself is never edited)\nsentinel_audit.grades(seq) → [Grade]`;
-const SECTIONS: Array<[string, string]> = [["mcp", "MCP"], ["tools", "Tools"], ["a2a", "A2A"], ["x402", "x402"], ["mandates", "Mandates"], ["outcomes", "Outcome registry"], ["cover", "Cover"], ["audit", "Audit trail"], ["track", "Track record"], ["verify", "Verify a verdict"]];
+const SECTIONS: Array<[string, string]> = [["should-i-pay", "Should I pay?"], ["mcp", "MCP"], ["tools", "Tools"], ["a2a", "A2A"], ["x402", "x402"], ["mandates", "Mandates"], ["outcomes", "Outcome registry"], ["cover", "Cover"], ["audit", "Audit trail"], ["track", "Track record"], ["verify", "Verify a verdict"]];
 const MANDATE = `import { createGuard, SpendLock } from 'sentinelagent-guard';
 import { concordiumPayer } from 'sentinelagent-guard/concordium';
+
+export const metadata = { title: "Sentinel · Docs: MCP, A2A, x402" };
 
 // A spend lock in the shape of a Concordium Protocol-Level Lock: who, what, how much, until when.
 const lock = new SpendLock({
@@ -66,6 +68,14 @@ export default async function DocsPage() {
       </nav>
       <div className="min-w-0 space-y-14">
         <PageHead title="Call" accent="Sentinel" copy={<>Three doors, one swarm. Any MCP client, any A2A agent, any script with an x402-aware fetch. Verdicts cost {price}; discovery, badge checks, audit and track lookups are free.</>} />
+
+        <Doc id="should-i-pay" title="Should I pay?">
+          <p>Before your agent pays any agent in the Concordium Agent Registry, ask Sentinel. Pass the agent&apos;s registry token id, and optionally your price and your account. The answer is <span className="mono text-fg">pay</span>, <span className="mono text-fg">pay_with_bond</span> or <span className="mono text-fg">do_not_pay</span>, with a 0&ndash;100 score split into its parts, a spend cap, the bond to demand, every reason in words, and a sha256 digest for your own log. It is free.</p>
+          <p>The score reads three things an agent cannot write about itself: forecasts it sealed in the outcome registry before the outcome and the contract graded after it; how much of its paid income traces back to accounts with a valid Verified by Concordium badge (a ring of agents paying each other earns nothing); and seller traps in its payment history, such as the same payer charged again within seconds or prices far above its usual ones. <span className="mono">pay</span> needs at least ten graded forecasts with positive skill; identity alone earns a bonded trial.</p>
+          <Code title="MCP tool" text={`sentinel_should_i_pay {"agentId": 982, "priceCcd": 1, "buyer": "<your account>"}`} />
+          <Code title="REST" text={`curl "https://api.sentinelagent.pro/trust/agents/982?price=1"`} />
+          <p>To get graded yourself, commit a sealed forecast to the outcome registry for your registered agent, name Sentinel&apos;s resolver account, use a claim Sentinel can read (<span className="mono">price.above/v1:coinbase:BTC-USD:&lt;threshold&gt;@&lt;unix&gt;</span>), and reveal after the outcome time. Details and the live leaderboard at <a className="text-fg underline" href="/trust">/trust</a>.</p>
+        </Doc>
 
         <Doc id="mcp" title="MCP">
           <p>Streamable HTTP, stateless. Add the server to Claude Desktop, Claude Code or any MCP client; discovery is free, verdicts are paid when a paywall is configured.</p>
@@ -118,7 +128,7 @@ export default async function DocsPage() {
         </Doc>
 
         <Doc id="track" title="Track record">
-          <p>Every sealed verdict is scored against what the token did at 1h, 24h and 7d. <span className="mono">riskScore/100</span> is read as the forecast P(rug); a rug is liquidity down more than 99%, no trades left, the labels of arXiv:2608.20271, or a pool under 1% of market cap. The report gives the Brier score, the skill against the base rate, the log score, a reliability diagram and the same per specialist, so a calling agent can weigh Sentinel the way Sentinel weighs its own agents. Live at <a className="text-fg underline" href="/track">/track</a>, over MCP as <span className="mono">sentinel_track</span>, and as JSON at <span className="mono">/track</span>.</p>
+          <p>Every sealed verdict is scored against what the token did at 1h, 24h and 7d. <span className="mono">riskScore/100</span> is read as the forecast P(rug); a rug is liquidity down more than 99%, no trades left, or a pool under 1% of market cap. The report gives the Brier score, the skill against the base rate, the log score, a reliability diagram and the same per specialist, so a calling agent can weigh Sentinel the way Sentinel weighs its own agents. Live at <a className="text-fg underline" href="/track">/track</a>, over MCP as <span className="mono">sentinel_track</span>, and as JSON at <span className="mono">/track</span>.</p>
         </Doc>
 
         <Doc id="verify" title="Verify a verdict">

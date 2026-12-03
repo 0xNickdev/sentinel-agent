@@ -25,7 +25,6 @@ export function AgentCards({ compact = false }: { compact?: boolean }) {
             </div>
             <h3 className="display uppercase text-lg mt-6">{a.name}</h3>
             <p className="mt-2 text-sm text-fg-2">{a.domain}</p>
-            {!compact && reg && <p className="mt-1 text-xs text-fg-3">{reg.role}</p>}
             <div className="mt-5 flex items-center justify-between gap-2 flex-wrap">
               <span className="inline-flex items-center gap-2 pill pill-ghost text-xs h-8" title={reg?.badge ? `badge ${reg.badge}` : "registration pending"}><span className="dot" /> Verified by Concordium</span>
               <span className="mono text-[11px] text-fg-4">{reg?.badge ? `badge ${short(reg.badge, 6)}` : `${data?.network ?? "testnet"} · pending`}</span>

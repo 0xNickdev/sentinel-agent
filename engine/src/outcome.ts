@@ -1,6 +1,6 @@
 // What happened to a token after the verdict. A verdict is a probability
 // sealed before the outcome; this is the outcome, graded by the same labels the
-// literature settled on ("Catching the Rug", arXiv:2608.20271): a TVL rug is a
+// literature settled on: a TVL rug is a
 // liquidity drawdown past 99%, an idle rug is a market with no trades left.
 // Both are read from the DEX aggregator, so every grade is reproducible by
 // anyone with the two market snapshots. Creator exit is added from our own

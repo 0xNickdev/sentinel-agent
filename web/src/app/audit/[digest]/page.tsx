@@ -147,7 +147,7 @@ export default async function AuditRecord({ params }: { params: Promise<{ digest
         )}
 
         <Disclosure title="Outcomes" hint="How the token turned out, graded at fixed horizons and anchored beside the record" meta={outcomes.length ? `${outcomes.length} graded` : "pending"}>
-          <p className="text-sm text-fg-3 mb-4 max-w-3xl leading-relaxed">A rug is liquidity down more than 99%, no trades left, a pool under 1% of market cap, or the other labels of arXiv:2608.20271. Each grade is written next to the record on Concordium and never edited.</p>
+          <p className="text-sm text-fg-3 mb-4 max-w-3xl leading-relaxed">A rug is liquidity down more than 99%, no trades left, or a pool under 1% of market cap. Each grade is written next to the record on Concordium and never edited.</p>
           <OutcomeTable outcomes={outcomes} riskScore={v.riskScore} />
         </Disclosure>
 

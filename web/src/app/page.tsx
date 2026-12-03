@@ -38,7 +38,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
       </section>
 
       <section className="mx-auto max-w-7xl px-4 sm:px-8 py-20">
-        <Header title="Today's verdicts" copy="Every verdict is stored with its evidence, hashed, appended to an audit contract on Concordium, and graded later against what the token did. Open any tile to see what the swarm saw." />
+        <Header title="Latest verdicts" copy="Every verdict is stored with its evidence, hashed, appended to an audit contract on Concordium, and graded later against what the token did. Open any tile to see what the swarm saw." />
         <RecentVerdicts limit={8} />
         <div className="mt-8 flex flex-wrap gap-2"><Link href="/audit" className="pill pill-ghost">Audit trail</Link><Link href="/track" className="pill pill-ghost">Track record</Link></div>
       </section>

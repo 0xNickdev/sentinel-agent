@@ -61,6 +61,6 @@ event   Verdict { seq, digest, chain, subject, verdict, risk_score, agent_ids, s
 
 ### The track
 
-A verdict is a probability (`risk_score / 100` = P(rug)) sealed on chain before the outcome. The resolver (`src/track.ts`) re-reads the market at 1h, 24h and 7d, grades the outcome with the labels of arXiv:2608.20271 (TVL rug: liquidity down more than 99%; idle: no trades left; plus price collapse and creator exit), and records the grade beside the verdict with `grade`. `GET /track` and the MCP tool `sentinel_track` score the whole history: Brier and log score, skill against the base rate, a reliability diagram, and the same per specialist. The verdict record is never touched; a grade is one more append.
+A verdict is a probability (`risk_score / 100` = P(rug)) sealed on chain before the outcome. The resolver (`src/track.ts`) re-reads the market at 1h, 24h and 7d, grades the outcome with published rug labels (TVL rug: liquidity down more than 99%; idle: no trades left; plus price collapse and creator exit), and records the grade beside the verdict with `grade`. `GET /track` and the MCP tool `sentinel_track` score the whole history: Brier and log score, skill against the base rate, a reliability diagram, and the same per specialist. The verdict record is never touched; a grade is one more append.
 
 Testnet registry contracts: CIS-8004 `<12802,0>`, CIS-8 `<12801,0>`; hosted MCP `https://agent-registry-mcp.concordium.com/mcp`.

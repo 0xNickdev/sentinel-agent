@@ -2,7 +2,7 @@
 // source changes: the registry (30 min), sealed forecasts (2 min), badges (10 min), the payment graph and
 // the audit (files written by scripts/payment-graph.ts and scripts/registry-audit.ts, refreshed in place).
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { collectPaymentGraph, type PaymentGraph } from './paygraph.js';
 import type { Forecast, OutcomeChain } from './outcomes.js';
@@ -82,6 +82,8 @@ export class TrustService {
   private agentsAt = 0;
   private forecasts: Forecast[] = [];
   private forecastsAt = 0;
+  private forecastsLoading: Promise<Forecast[]> | null = null;
+  private readonly misses = new Map<number, number>();
   private readonly badges = new Map<string, Map<number, BadgeEntry>>();
   private graph: PaymentGraph | null = null;
   private edges: Edge[] = [];
@@ -96,8 +98,15 @@ export class TrustService {
 
   /** (Re)load the graph and the audit written by the scripts; seeds = owners holding a valid badge. */
   loadFiles(): void {
-    const g = this.file('payment-graph');
-    if (existsSync(g)) { this.graph = JSON.parse(readFileSync(g, 'utf8')) as PaymentGraph; this.edges = buildEdges(this.graph.payments); }
+    // A damaged file must not stop the server: the service answers without that input and says so.
+    try {
+      const g = this.file('payment-graph');
+      if (existsSync(g)) { this.graph = JSON.parse(readFileSync(g, 'utf8')) as PaymentGraph; this.edges = buildEdges(this.graph.payments); }
+    } catch (e) { this.o.log?.(`trust · payment graph unreadable: ${e instanceof Error ? e.message : e}`); }
+    try { this.loadAudit(); } catch (e) { this.o.log?.(`trust · registry audit unreadable: ${e instanceof Error ? e.message : e}`); }
+  }
+
+  private loadAudit(): void {
     const a = this.file('registry-audit');
     if (existsSync(a)) {
       const parsed = JSON.parse(readFileSync(a, 'utf8')) as { summary: AuditSummary; rows: Array<{ owner: string; badgeValid: boolean | null }> };
@@ -114,10 +123,17 @@ export class TrustService {
     this.refreshing ??= (async () => {
       try {
         const agents = await listAllAgents(this.o.network, this.o.fetch ? { fetch: this.o.fetch } : {});
-        const g = await collectPaymentGraph(this.o.network, agents, { ...(this.o.fetch ? { fetch: this.o.fetch } : {}), ...(this.o.log ? { log: this.o.log } : {}) });
-        writeFileSync(this.file('payment-graph'), JSON.stringify(g) + '\n');
-        this.graph = g; this.edges = buildEdges(g.payments);
         this.agents = new Map(agents.map(a => [a.token_id, a])); this.agentsAt = this.now();
+        const g = await collectPaymentGraph(this.o.network, agents, { ...(this.o.fetch ? { fetch: this.o.fetch } : {}), ...(this.o.log ? { log: this.o.log } : {}) });
+        // An outage of the wallet proxy reads as accounts with no history: keep the last good graph instead.
+        if ((g.failed ?? 0) > Math.max(5, g.accounts * 0.05) || (this.graph && g.payments.length < this.graph.payments.length * 0.5)) {
+          this.o.log?.(`trust · graph refresh discarded: ${g.failed ?? 0} of ${g.accounts} histories failed, ${g.payments.length} payments vs ${this.graph?.payments.length ?? 0} before`);
+          return;
+        }
+        const tmp = `${this.file('payment-graph')}.tmp`;
+        writeFileSync(tmp, JSON.stringify(g) + '\n');
+        renameSync(tmp, this.file('payment-graph'));
+        this.graph = g; this.edges = buildEdges(g.payments);
         this.o.log?.(`trust · payment graph refreshed: ${g.payments.length} payments, ${this.edges.length} edges`);
       } catch (e) { this.o.log?.(`trust · graph refresh failed: ${e instanceof Error ? e.message : e}`); }
       finally { this.refreshing = null; }
@@ -125,24 +141,43 @@ export class TrustService {
     return this.refreshing;
   }
 
+  private readonly agentAt = new Map<number, number>();
+
+  /** The registry entry, fresh within 30 min; a stale one if the registry is unreachable; unknown ids cached for 5 min. */
   private async agent(tokenId: number): Promise<RegistryAgent | null> {
-    if (this.now() - this.agentsAt > 30 * 60_000 || !this.agents.has(tokenId)) {
+    const t = this.now();
+    const known = this.agents.get(tokenId);
+    if (known && t - Math.max(this.agentsAt, this.agentAt.get(tokenId) ?? 0) <= 30 * 60_000) return known;
+    if (!known && t - (this.misses.get(tokenId) ?? -Infinity) <= 5 * 60_000) return null;
+    try {
       const one = await callRegistryTool<RegistryAgent | null>('agent_of', { token_id: tokenId, network: this.o.network }, this.o.fetch ? { fetch: this.o.fetch } : {});
-      if (one) this.agents.set(tokenId, one);
+      if (one) { this.agents.set(tokenId, one); this.agentAt.set(tokenId, t); this.misses.delete(tokenId); }
+      else { this.agents.delete(tokenId); if (this.misses.size > 10_000) this.misses.clear(); this.misses.set(tokenId, t); }
       return one;
+    } catch (e) {
+      if (known) { this.o.log?.(`trust · registry unreachable, serving cached #${tokenId}: ${e instanceof Error ? e.message : e}`); return known; }
+      throw e;
     }
-    return this.agents.get(tokenId) ?? null;
   }
 
+  /** Every forecast in the outcome registry, re-read at most every 2 min by one reader; the last good copy on failure. */
   private async allForecasts(): Promise<Forecast[]> {
-    if (!this.o.outcomes) return [];
-    if (this.now() - this.forecastsAt > 2 * 60_000) {
-      const total = await this.o.outcomes.count();
-      const out: Forecast[] = [];
-      for (let from = 0; from < total; from += 50) out.push(...await this.o.outcomes.forecasts(from, 50));
-      this.forecasts = out; this.forecastsAt = this.now();
-    }
-    return this.forecasts;
+    const outcomes = this.o.outcomes;
+    if (!outcomes) return [];
+    if (this.now() - this.forecastsAt <= 2 * 60_000) return this.forecasts;
+    this.forecastsLoading ??= (async () => {
+      try {
+        const total = await outcomes.count();
+        const out: Forecast[] = [];
+        for (let from = 0; from < total; from += 50) out.push(...await outcomes.forecasts(from, 50));
+        this.forecasts = out; this.forecastsAt = this.now();
+      } catch (e) {
+        if (!this.forecastsAt) throw e;
+        this.o.log?.(`trust · forecasts unavailable, using the copy from ${new Date(this.forecastsAt).toISOString()}: ${e instanceof Error ? e.message : e}`);
+      } finally { this.forecastsLoading = null; }
+      return this.forecasts;
+    })();
+    return this.forecastsLoading;
   }
 
   private async badge(owner: string, tokenId: number): Promise<BadgeEntry> {
@@ -161,12 +196,29 @@ export class TrustService {
 
   /** Records of every agent that has at least one graded forecast, best skill first (small samples last). */
   async leaderboard(limit = 50): Promise<TrackRecord[]> {
-    const fs = [...await this.allForecasts(), ...(this.o.extraForecasts?.() ?? [])];
-    const ids = [...new Set(fs.map(f => f.agentId))];
-    return ids.map(id => trackRecord(id, fs, this.o.outcomeContractLabel ?? 'outcome_registry'))
-      .filter(r => r.n > 0)
+    const onChain = await this.allForecasts(), extra = this.o.extraForecasts?.() ?? [];
+    const ids = [...new Set([...onChain, ...extra].map(f => f.agentId))];
+    return ids.map(id => this.recordOf(id, onChain, extra))
+      .filter((r): r is TrackRecord => !!r && r.n > 0)
       .sort((a, b) => (Math.min(1, b.n / 25) * (b.skill ?? -1)) - (Math.min(1, a.n / 25) * (a.skill ?? -1)))
       .slice(0, limit);
+  }
+
+  /**
+   * On-chain forecasts count only when resolved by someone other than the agent's own accounts and made
+   * ahead of the outcome. Sentinel's own verdicts (extra) are graded by its published outcome rule against
+   * chain data rather than by a counterparty; they are listed as their own source so a caller can weigh them.
+   */
+  private onChainRecord(id: number, fs: Forecast[], selfAccounts: string[] = []): TrackRecord | null {
+    return fs.some(f => f.agentId === id) ? trackRecord(id, fs, this.o.outcomeContractLabel ?? 'outcome_registry', 5, { selfAccounts }) : null;
+  }
+  private extraRecord(id: number, fs: Forecast[]): TrackRecord | null {
+    return fs.some(f => f.agentId === id) ? trackRecord(id, fs, this.o.extraSourceLabel ?? 'sealed elsewhere', 5, { independentOnly: false }) : null;
+  }
+  private recordOf(id: number, onChain: Forecast[], extra: Forecast[]): TrackRecord | null {
+    const a = this.agents.get(id);
+    const self = a ? [a.owner_account, a.agent_wallet].filter((x): x is string => !!x) : [];
+    return [this.onChainRecord(id, onChain, self), this.extraRecord(id, extra)].filter((r): r is TrackRecord => !!r).sort((x, y) => y.n - x.n)[0] ?? null;
   }
 
   async assess(tokenId: number, opts: { buyer?: string; priceMicroCcd?: number } = {}): Promise<Assessment> {
@@ -176,9 +228,8 @@ export class TrustService {
       a && a.status === 'Active' ? this.badge(a.owner_account, tokenId) : Promise.resolve<BadgeEntry>({ valid: null, cardMatches: null, issues: [], at: this.now() }),
       this.allForecasts().catch(e => { this.o.log?.(`trust · forecasts unavailable: ${e instanceof Error ? e.message : e}`); return [] as Forecast[]; }),
     ]);
-    const onChain = forecasts.some(f => f.agentId === tokenId) ? trackRecord(tokenId, forecasts, this.o.outcomeContractLabel ?? 'outcome_registry') : null;
-    const extra = this.o.extraForecasts?.() ?? [];
-    const elsewhere = extra.some(f => f.agentId === tokenId) ? trackRecord(tokenId, extra, this.o.extraSourceLabel ?? 'sealed elsewhere') : null;
+    const onChain = this.onChainRecord(tokenId, forecasts, accounts);
+    const elsewhere = this.extraRecord(tokenId, this.o.extraForecasts?.() ?? []);
     // Use whichever record has more graded calls; both are sealed before the outcome.
     const record = [onChain, elsewhere].filter((r): r is TrackRecord => !!r).sort((x, y) => y.n - x.n)[0] ?? null;
     const seeds = [...this.seedOwners, ...(opts.buyer ? [opts.buyer] : [])];

@@ -222,7 +222,7 @@ export function createMcpServer(o: McpOptions): McpServer {
 
     server.registerTool('sentinel_registry_audit', {
       title: 'Concordium Agent Registry audit',
-      description: 'What the Concordium Agent Registry actually holds, measured the way arXiv:2606.26028 measured ERC-8004: registered vs active agents, distinct owners and ownership concentration, cards that still match their on-chain hash, endpoints that answer, valid Verified by Concordium badges, agents with any outcome-graded record, and the payment graph between registered agents. Also the agents with the best graded records.',
+      description: 'What the Concordium Agent Registry actually holds, measured the way published studies measured ERC-8004: registered vs active agents, distinct owners and ownership concentration, cards that still match their on-chain hash, endpoints that answer, valid Verified by Concordium badges, agents with any outcome-graded record, and the payment graph between registered agents. Also the agents with the best graded records.',
       inputSchema: {},
       annotations: { readOnlyHint: true },
     }, async () => {

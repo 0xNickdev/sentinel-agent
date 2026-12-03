@@ -12,7 +12,12 @@ const sora = Sora({ variable: "--font-sora", subsets: ["latin"], weight: ["300",
 // Data: JetBrains Mono for hashes, addresses and every number in a table.
 const mono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"], weight: ["400", "500"] });
 
+const DESCRIPTION = "The grader of agents. Before your agent pays any agent in the Concordium Agent Registry, ask Sentinel: pay, pay with a bond, or don't, from forecasts sealed on chain before the outcome and graded after it.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://sentinelagent.pro"),
+  openGraph: { title: "Sentinel · Should I pay this agent?", description: DESCRIPTION, url: "https://sentinelagent.pro", siteName: "Sentinel", type: "website" },
+  twitter: { card: "summary", title: "Sentinel · Should I pay this agent?", description: DESCRIPTION },
   title: "Sentinel · Should I pay this agent?",
   description: "The grader of agents. Before your agent pays any agent in the Concordium Agent Registry, ask Sentinel: pay, pay with a bond, or don't, from forecasts sealed on chain before the outcome and graded after it.",
 };

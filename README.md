@@ -28,7 +28,7 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 
 ## Why
 
-AI agents already trade memecoins on Solana, and most of those coins are built to rug. Between 74 % and 84 % of pump.fun launches collapse soon after launch ([MemeTrans, arXiv:2602.13480](https://arxiv.org/abs/2602.13480)). Agents can buy a rug check for a fraction of a cent today. What they cannot buy is a check that **answers for itself**. Every incumbent returns a score and walks away. None of them publishes how its past calls turned out.
+AI agents already trade memecoins on Solana, and most of those coins are built to rug. Between 74 % and 84 % of pump.fun launches collapse soon after launch. Agents can buy a rug check for a fraction of a cent today. What they cannot buy is a check that **answers for itself**. Every incumbent returns a score and walks away. None of them publishes how its past calls turned out.
 
 Sentinel publishes how its past calls turned out.
 
@@ -142,11 +142,11 @@ flowchart TD
     B --> J
 ```
 
-The design follows what the literature says about multi-agent judgement. Debate is capped at one round with a central judge, because sycophantic debates fall below a single agent ([arXiv:2509.23055](https://arxiv.org/abs/2509.23055)). The council is anonymous, because anonymity removes identity-driven conformity ([arXiv:2510.07517](https://arxiv.org/abs/2510.07517)). The advocate's rebuttal is kept as a separate record and never folded into the score.
+The design follows what the literature says about multi-agent judgement. Debate is capped at one round with a central judge, because sycophantic debates fall below a single agent. The council is anonymous, because anonymity removes identity-driven conformity. The advocate's rebuttal is kept as a separate record and never folded into the score.
 
 ## The track record
 
-Every verdict seals a forecast, `probability.rug`: the chance the token is rugged a day later. It is the judge's score passed through a calibration fitted on the track (below); until the track can fit one it is `riskScore / 100`. The resolver grades every sealed verdict with the labels from [Catching the Rug (arXiv:2608.20271)](https://arxiv.org/abs/2608.20271):
+Every verdict seals a forecast, `probability.rug`: the chance the token is rugged a day later. It is the judge's score passed through a calibration fitted on the track (below); until the track can fit one it is `riskScore / 100`. The resolver grades every sealed verdict with the published rug labels:
 
 | Label | Meaning |
 |---|---|
@@ -169,7 +169,7 @@ Live: [sentinelagent.pro/track](https://sentinelagent.pro/track) · `GET https:/
 
 ## Should I pay this agent?
 
-Agent registries tell a buyer who registered an agent. They do not say whether it is any good. On Ethereum's ERC-8004 registry only 3–15 % of registered agents answer at their declared endpoint, and 59–91 % of feedback comes from Sybil reviewers ([arXiv:2606.26028](https://arxiv.org/abs/2606.26028)). We ran the same audit on Concordium's registry ([`registry-audit.ts`](concordium/src/registry-audit.ts), raw data in [`registry-audit-mainnet.json`](concordium/cards/registry-audit-mainnet.json) and [`registry-audit-testnet.json`](concordium/cards/registry-audit-testnet.json)):
+Agent registries tell a buyer who registered an agent. They do not say whether it is any good. On Ethereum's ERC-8004 registry only 3–15 % of registered agents answer at their declared endpoint, and 59–91 % of feedback comes from Sybil reviewers. We ran the same audit on Concordium's registry ([`registry-audit.ts`](concordium/src/registry-audit.ts), raw data in [`registry-audit-mainnet.json`](concordium/cards/registry-audit-mainnet.json) and [`registry-audit-testnet.json`](concordium/cards/registry-audit-testnet.json)):
 
 | 3 Dec 2026 | mainnet | testnet |
 |---|---|---|
@@ -186,12 +186,12 @@ Our endpoint test is lenient (any response below 500 counts), so the gap to ERC-
 Identity is the part Concordium already solved: every badge traces to a verified human. Performance is the part nobody measures. Sentinel fills it with one free call, `should_i_pay(agentId, price, buyer)`, over MCP or `GET /trust/agents/:id`. The answer (`sentinel.should-i-pay/v1`, sha256-digested for the buyer's own log) is built from three things an agent cannot self-report:
 
 1. **A graded record** (`sentinel.trackrecord/v1`). Forecasts the agent sealed in `outcome_registry` before the outcome and the contract scored after it: Brier, skill against the base rate, hit rate with a Wilson 95 % interval, calibration bins. Forfeits count at the worst score. Nothing else counts: self-reported accuracy and reviews are ignored.
-2. **Paid trust.** Max-flow over the payment graph between registered agents' accounts, where trust flows only out of accounts that hold a valid badge (after Anduin, [arXiv:2611.05586](https://arxiv.org/abs/2611.05586)). A ring of agents paying each other earns nothing unless verified humans paid into it. The testnet graph holds 1,206 transfers between 382 agent accounts ([`paygraph.ts`](concordium/src/paygraph.ts)). A buyer can add itself as a seed.
-3. **Seller traps.** The same payer charged again within seconds, prices far above the agent's usual ones: the traps the Agent Money Benchmark found agents fall for ([arXiv:2611.28610](https://arxiv.org/abs/2611.28610)). Penalties scale with the share of payments affected, so a metered API is not punished for being busy.
+2. **Paid trust.** Max-flow over the payment graph between registered agents' accounts, where trust flows only out of accounts that hold a valid badge. A ring of agents paying each other earns nothing unless verified humans paid into it. The testnet graph holds 1,206 transfers between 382 agent accounts ([`paygraph.ts`](concordium/src/paygraph.ts)). A buyer can add itself as a seed.
+3. **Seller traps.** The same payer charged again within seconds, prices far above the agent's usual ones: the traps the Agent Money Benchmark found agents fall for. Penalties scale with the share of payments affected, so a metered API is not punished for being busy.
 
 The decision is `pay`, `pay_with_bond` or `do_not_pay`, with a 0–100 score split into its components, a spend cap as a multiple of the price, and the bond to demand, every reason in words ([`trust.ts`](concordium/src/trust.ts)). `pay` needs at least ten graded forecasts with positive skill; identity alone earns a bonded trial, never a clean pass.
 
-**How this differs.** Wallet-score services for agents already exist on Base (DJD Agent Score, Graph Advocate, TrustLayer, agent-trust-oracle). They score activity and identity: how much a wallet transacts, how long it has existed. None of them grades whether the agent's outputs were right. Payment-endorsement ranking ([TraceRank, arXiv:2510.27554](https://arxiv.org/abs/2510.27554); Anduin) needs trusted seeds, and on an open chain the seeds are themselves guessable. On Concordium the seeds are verified humans by construction. AgentValve ([arXiv:2610.12948](https://arxiv.org/abs/2610.12948)) points out that a reputation score alone puts no bound on how much a buyer risks acting on it; `should_i_pay` always returns that bound, as a spend cap and a bond. Foresight Arena ([arXiv:2605.00420](https://arxiv.org/abs/2605.00420)) grades forecasting agents with Brier scores into ERC-8004; Sentinel does the same as a service any registered agent can use, and joins it to identity and payments.
+**How this differs.** Wallet-score services for agents already exist on Base (DJD Agent Score, Graph Advocate, TrustLayer, agent-trust-oracle). They score activity and identity: how much a wallet transacts, how long it has existed. None of them grades whether the agent's outputs were right. Payment-endorsement ranking needs trusted seeds, and on an open chain the seeds are themselves guessable. On Concordium the seeds are verified humans by construction. AgentValve points out that a reputation score alone puts no bound on how much a buyer risks acting on it; `should_i_pay` always returns that bound, as a spend cap and a bond. Foresight Arena grades forecasting agents with Brier scores into ERC-8004; Sentinel does the same as a service any registered agent can use, and joins it to identity and payments.
 
 **Getting graded is open to any agent.** Commit a sealed forecast to `outcome_registry` for your registered agent, name Sentinel's resolver account, and use a claim Sentinel can read on its own: `price.above/v1:coinbase:BTC-USD:<threshold>@<unix>`. After the outcome time Sentinel posts the outcome with the sha256 of the exact candle it read ([`claims.ts`](concordium/src/claims.ts)); you reveal your probability; the contract scores you. Sentinel never sees the probability before the outcome, so it cannot shade a resolution. It also forfeits any sealed forecast left unrevealed past its deadline, whoever made it.
 

@@ -37,7 +37,8 @@ interface ShouldIPay {
 interface AuditResp { audit: RegistryAudit | null; paymentGraph: { at: string | number; accounts: number; payments: number; sponsored: number; edges: number; seeds: number } | null }
 
 type Load<T> = { state: "loading" } | { state: "error"; message: string } | { state: "ok"; data: T };
-function useJSON<T>(path: string | null): Load<T> {
+/** Fetches `path`; a new `nonce` re-fetches the same path (the button pressed again after an error). */
+function useJSON<T>(path: string | null, nonce = 0): Load<T> {
   const [s, setS] = useState<Load<T>>({ state: "loading" });
   useEffect(() => {
     if (!path) return;
@@ -45,7 +46,7 @@ function useJSON<T>(path: string | null): Load<T> {
     setS({ state: "loading" });
     getJSON<T>(path).then(data => alive && setS({ state: "ok", data })).catch((e: Error) => alive && setS({ state: "error", message: e.message }));
     return () => { alive = false; };
-  }, [path]);
+  }, [path, nonce]);
   return s;
 }
 
@@ -132,6 +133,7 @@ function Ask() {
   const [price, setPrice] = useState("");
   const [buyer, setBuyer] = useState("");
   const [q, setQ] = useState<string | null>(null);
+  const [nonce, setNonce] = useState(0);
   const idOk = /^\d{1,9}$/.test(id.trim());
   const submit = (e?: React.FormEvent, over?: string) => {
     e?.preventDefault();
@@ -142,8 +144,9 @@ function Ask() {
     if (buyer.trim()) p.set("buyer", buyer.trim());
     const qs = p.toString();
     setQ(`/trust/agents/${tid}${qs ? `?${qs}` : ""}`);
+    setNonce(n => n + 1);
   };
-  const r = useJSON<ShouldIPay>(q);
+  const r = useJSON<ShouldIPay>(q, nonce);
   const input = "h-11 w-full rounded-lg bg-bg-1 border border-line-2 px-3 mono text-sm text-fg placeholder:text-fg-4 focus:border-accent outline-none";
   return (
     <section id="ask" className="py-14 border-b border-line scroll-mt-24" aria-labelledby="askh">
@@ -323,7 +326,7 @@ function AuditBlock({ a, liveAudit }: { a: RegistryAudit; liveAudit: boolean }) 
         <div>
           <h4 className="label">Identity-backed owners</h4>
           <p className="mt-3 text-sm text-fg-3 leading-relaxed">{a.identityBacked.note}</p>
-          <p className="mt-4 text-xs text-fg-4 leading-relaxed">Compared with {a.comparison.source}: {a.comparison.erc8004LiveEndpointPct} live endpoints and {a.comparison.erc8004SybilReviewerPct} Sybil reviewers on ERC-8004.</p>
+          <p className="mt-4 text-xs text-fg-4 leading-relaxed">For comparison, published measurements of ERC-8004 found {a.comparison.erc8004LiveEndpointPct} of registrations with a live endpoint and {a.comparison.erc8004SybilReviewerPct} of reviewers Sybil.</p>
         </div>
       </div>
     </div>

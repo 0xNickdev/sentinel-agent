@@ -60,6 +60,9 @@ export interface Resolution { seq: number; outcome: boolean; evidence: string; n
 /** Resolve one forecast if it is a price claim whose candle has closed; null when it is not ours to resolve yet. */
 export async function resolvePrice(f: Forecast, now: number, fetcher: typeof fetch = fetch): Promise<Resolution | null> {
   const c = parsePriceClaim(f.claim);
+  // Never grade a call about a minute that had already begun when it was sealed, or one past its own
+  // resolves_at: its outcome was knowable at commit time, so a perfect score would mean nothing.
+  if (c && (Math.floor(c.at / 60) * 60 <= f.committedAt || c.at > f.resolvesAt)) return null;
   // 30 s of slack: the contract checks block time, which may trail this clock.
   if (!c || now < Math.max(f.resolvesAt + 30, Math.floor(c.at / 60) * 60 + 60)) return null;
   const candle = await candleAt(c.source, c.product, c.at, fetcher);
@@ -80,6 +83,8 @@ export interface ClaimResolverOptions {
 export class ClaimResolver {
   private timer: NodeJS.Timeout | null = null;
   private running = false;
+  /** seq → unix time before which an unresolvable claim (no candle, unknown product) is not tried again */
+  private readonly retryAt = new Map<number, number>();
   /** resolutions posted by this process, newest last (also on chain as Resolved events) */
   readonly posted: Array<Resolution & { txHash: string; at: number }> = [];
 
@@ -98,23 +103,51 @@ export class ClaimResolver {
       const now = this.now();
       const due: Resolution[] = [];
       for (const f of pending) {
-        if (f.resolver !== me || f.outcome != null) continue;
-        try { const r = await resolvePrice(f, now, this.o.fetch); if (r) due.push(r); }
-        catch (e) { this.o.log?.(`claims · seq ${f.seq}: ${e instanceof Error ? e.message : e}`); }
+        if (f.resolver !== me || f.outcome != null || (this.retryAt.get(f.seq) ?? 0) > now) continue;
+        try {
+          const r = await resolvePrice(f, now, this.o.fetch);
+          if (r) due.push(r);
+          else if (parsePriceClaim(f.claim) && now > f.resolvesAt + 300) this.retryAt.set(f.seq, now + 600); // due but no candle: back off
+        } catch (e) { this.retryAt.set(f.seq, now + 600); this.o.log?.(`claims · seq ${f.seq}: ${e instanceof Error ? e.message : e}`); }
       }
+      // The contract reverts a whole batch if one item fails (resolved by someone else meanwhile, say):
+      // a failed batch is retried one item at a time, so one bad item never blocks the others.
+      let resolved = 0;
       for (let i = 0; i < due.length; i += 16) {
         const batch = due.slice(i, i + 16);
-        const { txHash } = await this.o.chain.resolve(this.o.account, batch.map(r => ({ seq: r.seq, outcome: r.outcome, evidence: r.evidence })));
-        for (const r of batch) { this.posted.push({ ...r, txHash, at: now }); this.o.log?.(`claims · resolved #${r.seq}: ${r.outcome ? 'YES' : 'NO'} · ${r.note} · ${txHash.slice(0, 10)}…`); }
+        const send = async (items: Resolution[]) => {
+          const { txHash } = await this.o.chain.resolve(this.o.account, items.map(r => ({ seq: r.seq, outcome: r.outcome, evidence: r.evidence })));
+          for (const r of items) { resolved++; this.posted.push({ ...r, txHash, at: now }); this.o.log?.(`claims · resolved #${r.seq}: ${r.outcome ? 'YES' : 'NO'} · ${r.note} · ${txHash.slice(0, 10)}…`); }
+        };
+        try { await send(batch); }
+        catch (e) {
+          this.o.log?.(`claims · batch of ${batch.length} failed, retrying one by one: ${e instanceof Error ? e.message : e}`);
+          if (batch.length > 1) for (const r of batch) {
+            try { await send([r]); } catch (e1) { this.retryAt.set(r.seq, now + 600); this.o.log?.(`claims · #${r.seq} not resolved: ${e1 instanceof Error ? e1.message : e1}`); }
+          } else this.retryAt.set(batch[0]!.seq, now + 600);
+        }
       }
       // Anyone may forfeit a sealed forecast past its reveal deadline; doing it keeps the scores honest.
-      const overdue = pending.filter(f => f.status === 'open' && f.probability == null && f.revealBy < now).map(f => f.seq);
+      // 30 s of slack, as for resolving: the contract checks block time.
+      const overdue = pending.filter(f => f.status === 'open' && f.probability == null && f.revealBy + 30 < now && (this.retryAt.get(f.seq) ?? 0) <= now).map(f => f.seq);
+      let forfeited = 0;
       for (let i = 0; i < overdue.length; i += 16) {
-        const { txHash } = await this.o.chain.forfeit(this.o.account, overdue.slice(i, i + 16));
-        this.o.log?.(`claims · forfeited ${overdue.slice(i, i + 16).join(', ')} (never revealed) · ${txHash.slice(0, 10)}…`);
+        const batch = overdue.slice(i, i + 16);
+        const send = async (seqs: number[]) => {
+          const { txHash } = await this.o.chain.forfeit(this.o.account, seqs);
+          forfeited += seqs.length;
+          this.o.log?.(`claims · forfeited ${seqs.join(', ')} (never revealed) · ${txHash.slice(0, 10)}…`);
+        };
+        try { await send(batch); }
+        catch (e) {
+          this.o.log?.(`claims · forfeit batch failed, retrying one by one: ${e instanceof Error ? e.message : e}`);
+          for (const q of batch.length > 1 ? batch : []) { try { await send([q]); } catch { this.retryAt.set(q, now + 600); } }
+          if (batch.length === 1) this.retryAt.set(batch[0]!, now + 600);
+        }
       }
+      for (const [k, t] of this.retryAt) if (t <= now - 3600) this.retryAt.delete(k);
       if (this.posted.length > 500) this.posted.splice(0, this.posted.length - 500);
-      return { resolved: due.length, forfeited: overdue.length };
+      return { resolved, forfeited };
     } finally { this.running = false; }
   }
 

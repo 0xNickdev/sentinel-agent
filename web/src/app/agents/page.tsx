@@ -3,6 +3,8 @@ import { BadgeExplainer } from "@/components/BadgeExplainer";
 import { CrossChain } from "@/components/CrossChain";
 import { PageHead } from "@/components/Header";
 
+export const metadata = { title: "Sentinel · Agents and badges" };
+
 export default function AgentsPage() {
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-8 pb-16">

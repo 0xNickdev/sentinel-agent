@@ -3,8 +3,8 @@
 // 1. Track record (sentinel.trackrecord/v1): forecasts the agent sealed in the outcome_registry contract
 //    before the outcome and that were scored after it. Brier, skill against the base rate, a Wilson
 //    interval on the hit rate, calibration bins. Forfeits (sealed, never revealed) count at the worst score.
-// 2. Paid trust: max-flow over the payment graph between registered agents, in the spirit of Anduin
-//    (arXiv:2611.05586). Trust can only flow out of seed accounts; a Sybil ring that pays itself gets no
+// 2. Paid trust: max-flow over the payment graph between registered agents, seeded by verified owners.
+//    Trust can only flow out of seed accounts; a Sybil ring that pays itself gets no
 //    flow unless someone the seeds already paid pays into it. On Concordium every account is opened from
 //    an identity issued by an identity provider, so the seeds are accountable people, not curated wallets.
 //
@@ -36,6 +36,34 @@ export interface TrackRecord {
   /** median seconds between sealing and resolution: how far ahead the agent committed */
   medianLeadSeconds: number | null;
   source: { contract: string; firstSeq: number | null; lastSeq: number | null };
+  /**
+   * forecasts left out of the score: resolved by the agent's own side (the committer, or an account the
+   * caller names as the agent's), or whose claim was not ahead of the commit (an outcome already known)
+   */
+  excluded: { selfResolved: number; notAhead: number };
+}
+
+export interface TrackRecordOptions {
+  /** count only forecasts resolved by someone other than the committer and these accounts (default true) */
+  independentOnly?: boolean;
+  /** the agent's own accounts (registry owner, agent wallet): a forecast they resolve is not independent */
+  selfAccounts?: string[];
+}
+
+/** The moment a claim is about, when the claim text names one (`…@<unix>`); null otherwise. */
+export function claimTime(claim: string): number | null {
+  const m = /@(\d{9,11})$/.exec(claim);
+  return m ? Number(m[1]) : null;
+}
+
+/**
+ * A forecast counts only if it was sealed before its outcome could be known: the contract's resolves_at
+ * is after the commit, and a claim that names its own moment names one whose minute starts after the commit.
+ */
+export function aheadOfOutcome(f: Pick<Forecast, 'claim' | 'committedAt' | 'resolvesAt'>): boolean {
+  if (!(f.resolvesAt > f.committedAt)) return false;
+  const at = claimTime(f.claim);
+  return at == null || (Math.floor(at / 60) * 60 > f.committedAt && at <= f.resolvesAt);
 }
 
 const r4 = (x: number | null) => (x == null || !Number.isFinite(x) ? null : Math.round(x * 10_000) / 10_000);
@@ -49,8 +77,14 @@ export function wilson(k: number, n: number, z = 1.96): { lo: number; hi: number
   return { lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
 }
 
-export function trackRecord(agentId: number, forecasts: Forecast[], contract: string, bins = 5): TrackRecord {
-  const mine = forecasts.filter(f => f.agentId === agentId).sort((a, b) => a.seq - b.seq);
+export function trackRecord(agentId: number, forecasts: Forecast[], contract: string, bins = 5, opts: TrackRecordOptions = {}): TrackRecord {
+  const all = forecasts.filter(f => f.agentId === agentId).sort((a, b) => a.seq - b.seq);
+  const self = new Set(opts.selfAccounts ?? []);
+  const independent = (f: Forecast) => opts.independentOnly === false || (f.resolver !== f.committer && !self.has(f.resolver));
+  // A forfeit always counts: hiding a forecast is never a way out, whoever was to resolve it.
+  const selfResolved = all.filter(f => f.status !== 'forfeited' && !independent(f)).length;
+  const notAhead = all.filter(f => f.status !== 'forfeited' && independent(f) && !aheadOfOutcome(f)).length;
+  const mine = all.filter(f => f.status === 'forfeited' || (independent(f) && aheadOfOutcome(f)));
   const scored = mine.filter(f => f.status === 'scored' && f.probability != null && f.outcome != null);
   const forfeited = mine.filter(f => f.status === 'forfeited');
   const n = scored.length + forfeited.length;
@@ -62,10 +96,11 @@ export function trackRecord(agentId: number, forecasts: Forecast[], contract: st
   const skill = brier != null && baseBrier != null && baseBrier > 0 ? 1 - brier / baseBrier : null;
   const hits = scored.filter(f => (f.probability! >= 0.5) === f.outcome).length;
   const w = wilson(hits, scored.length);
-  const width = 1 / bins;
+  // Bin by index, not by comparing against i/bins: 3 * 0.2 is 0.6000000000000001 in floating point.
+  const binOf = (p: number) => Math.min(bins - 1, Math.floor(p * bins + 1e-9));
   const calibration = Array.from({ length: bins }, (_, i) => {
-    const lo = i * width, hi = (i + 1) * width;
-    const inBin = scored.filter(f => f.probability! >= lo && (f.probability! < hi || (i === bins - 1 && f.probability! <= hi)));
+    const lo = i / bins, hi = (i + 1) / bins;
+    const inBin = scored.filter(f => binOf(f.probability!) === i);
     return {
       lo: r4(lo)!, hi: r4(hi)!, n: inBin.length,
       meanForecast: inBin.length ? r4(inBin.reduce((s, f) => s + f.probability!, 0) / inBin.length) : null,
@@ -81,6 +116,7 @@ export function trackRecord(agentId: number, forecasts: Forecast[], contract: st
     calibration,
     medianLeadSeconds: leads.length ? leads[Math.floor((leads.length - 1) / 2)]! : null,
     source: { contract, firstSeq: mine[0]?.seq ?? null, lastSeq: mine[mine.length - 1]?.seq ?? null },
+    excluded: { selfResolved, notAhead },
   };
 }
 
@@ -177,34 +213,51 @@ export function paidTrust(edges: Edge[], seeds: string[], payeeAccounts: string[
 export interface TrapSignals {
   /**
    * same payer settled the same amount to the payee again within `windowS` seconds: a duplicate
-   * settlement, not a metered API polled every minute (arXiv:2605.30998 duplicate-settlement race)
+   * settlement, not a metered API polled every minute
    */
   repeatCharges: number;
   /** payments well above the payee's own median price */
   aboveQuote: number;
-  /** all payments into the payee from other accounts: the denominator for both signals */
+  /** payments into the payee from other accounts, zero and dust left out */
   inbound: number;
+  /** distinct accounts behind those payments: the denominator for both penalties */
+  payers: number;
+  repeatPayers: number;
+  abovePayers: number;
 }
 
-/** Seller traps after the Agent Money Benchmark (arXiv:2611.28610): repeat charges and payments far above the payee's own median price. */
+/**
+ * Seller traps after the Agent Money Benchmark: repeat charges and payments far above the payee's usual price.
+ * Every signal is counted per payer, not per payment, and the usual price is the median of the payers' own
+ * medians: one account spamming dust or duplicate transfers is one payer, so it can neither drag the median
+ * down nor outvote the payee's real customers. Zero and dust payments (below 1% of the usual price) are ignored.
+ */
 export function trapSignals(payments: Payment[], payeeAccounts: string[], windowS = 15, overQuote = 5): TrapSignals {
   const targets = new Set(payeeAccounts);
-  const into = payments.filter(p => targets.has(p.to) && !targets.has(p.from)).sort((a, b) => a.at - b.at);
+  const raw = payments.filter(p => targets.has(p.to) && !targets.has(p.from) && p.amount > 0).sort((a, b) => a.at - b.at);
+  const median = (xs: number[]) => { const v = [...xs].sort((a, b) => a - b); return v[Math.floor((v.length - 1) / 2)]!; };
+  const usual = new Map<string, number>();
+  for (const u of new Set(raw.map(p => p.unit))) {
+    const byPayer = new Map<string, number[]>();
+    for (const p of raw) if (p.unit === u) byPayer.set(p.from, [...(byPayer.get(p.from) ?? []), p.amount]);
+    usual.set(u, median([...byPayer.values()].map(median)));
+  }
+  const into = raw.filter(p => p.amount >= (usual.get(p.unit) ?? 0) * 0.01);
+  const payers = new Set(into.map(p => p.from));
   let repeatCharges = 0;
+  const repeatPayers = new Set<string>();
   for (let i = 1; i < into.length; i++) {
     for (let j = i - 1; j >= 0 && into[i]!.at - into[j]!.at <= windowS; j--) {
-      if (into[j]!.from === into[i]!.from && into[j]!.unit === into[i]!.unit && into[j]!.amount === into[i]!.amount) { repeatCharges++; break; }
+      if (into[j]!.from === into[i]!.from && into[j]!.unit === into[i]!.unit && into[j]!.amount === into[i]!.amount) { repeatCharges++; repeatPayers.add(into[i]!.from); break; }
     }
   }
   let aboveQuote = 0;
-  const units = new Set(into.map(p => p.unit));
-  for (const u of units) {
-    const xs = into.filter(p => p.unit === u).map(p => p.amount).sort((a, b) => a - b);
-    if (xs.length < 3) continue;
-    const med = xs[Math.floor((xs.length - 1) / 2)]!;
-    aboveQuote += xs.filter(x => x > med * overQuote).length;
+  const abovePayers = new Set<string>();
+  for (const p of into) {
+    const m = usual.get(p.unit)!;
+    if (payers.size >= 2 && into.filter(q => q.unit === p.unit).length >= 3 && p.amount > m * overQuote) { aboveQuote++; abovePayers.add(p.from); }
   }
-  return { repeatCharges, aboveQuote, inbound: into.length };
+  return { repeatCharges, aboveQuote, inbound: into.length, payers: payers.size, repeatPayers: repeatPayers.size, abovePayers: abovePayers.size };
 }
 
 // ── Decision ────────────────────────────────────────────────────────────
@@ -273,9 +326,11 @@ export function decide(i: DecideInput): ShouldIPay {
   // share of inbound payments that look like traps, not their raw count.
   let penalties = 0;
   if (i.traps && i.traps.inbound > 0) {
-    const repeatShare = i.traps.repeatCharges / i.traps.inbound, aboveShare = i.traps.aboveQuote / i.traps.inbound;
-    if (i.traps.repeatCharges > 0) { penalties += Math.round(30 * Math.min(1, repeatShare * 2)); reasons.push(`${i.traps.repeatCharges} of ${i.traps.inbound} payments to it repeat the same payer and amount within seconds`); }
-    if (i.traps.aboveQuote > 0) { penalties += Math.round(20 * Math.min(1, aboveShare * 4)); reasons.push(`${i.traps.aboveQuote} of ${i.traps.inbound} payments far above its usual price`); }
+    // Shares of payers, not of payments: a single account cannot manufacture a penalty by spamming transfers.
+    const payers = Math.max(1, i.traps.payers);
+    const repeatShare = i.traps.repeatPayers / payers, aboveShare = i.traps.abovePayers / payers;
+    if (i.traps.repeatCharges > 0) { penalties += Math.round(30 * Math.min(1, repeatShare * 2)); reasons.push(`${i.traps.repeatCharges} of ${i.traps.inbound} payments to it repeat the same payer and amount within seconds (${i.traps.repeatPayers} of ${i.traps.payers} payers)`); }
+    if (i.traps.aboveQuote > 0) { penalties += Math.round(20 * Math.min(1, aboveShare * 4)); reasons.push(`${i.traps.aboveQuote} of ${i.traps.inbound} payments far above its usual price (${i.traps.abovePayers} of ${i.traps.payers} payers)`); }
   }
 
   const score = Math.max(0, Math.min(100, identity + record + paid - penalties));

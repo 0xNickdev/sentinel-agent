@@ -1,5 +1,5 @@
 // Registry audit: what the Concordium Agent Registry actually contains, measured the way the ERC-8004
-// study measured Ethereum's (arXiv:2606.26028: 3–15% of registrations reach a live endpoint, 59–91% of
+// study measured Ethereum's (3–15% of registrations reach a live endpoint, 59–91% of
 // reviewers are Sybil). A badge says who stands behind an agent; this audit asks how many registered
 // agents can be reached, whose cards still match their on-chain hash, how concentrated ownership is,
 // and how many have any outcome-graded record at all.
@@ -175,7 +175,7 @@ export function summarize(network: Network, rows: AgentAuditRow[], at = new Date
     comparison: {
       erc8004LiveEndpointPct: '3–15%',
       erc8004SybilReviewerPct: '59–91%',
-      source: 'arXiv:2606.26028, "Can Trustless Agents Be Trusted?" (ETH, BSC, Base)',
+      source: 'published ERC-8004 ecosystem measurements (Ethereum, BSC, Base)',
     },
   };
 }

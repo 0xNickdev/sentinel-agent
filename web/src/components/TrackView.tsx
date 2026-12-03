@@ -26,7 +26,7 @@ export function TrackView() {
   const weights = r?.weights;
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-8 pb-16">
-      <PageHead title="Was it" accent="right?" copy={<>Every verdict is sealed on Concordium before the outcome and graded after it. The forecast is the sealed <span className="mono text-fg">P(rug)</span>; a rug is liquidity down more than 99%, no trades left, the labels of arXiv:2608.20271, or a pool under 1% of market cap. On a bonding curve the liquidity is the SOL buyers put in, read from the curve price. A token with nothing at stake when it was judged is recorded and not scored.</>} />
+      <PageHead title="Was it" accent="right?" copy={<>Every verdict is sealed on Concordium before the outcome and graded after it. The forecast is the sealed <span className="mono text-fg">P(rug)</span>; a rug is liquidity down more than 99%, no trades left, or a pool under 1% of market cap. On a bonding curve the liquidity is the SOL buyers put in, read from the curve price. A token with nothing at stake when it was judged is recorded and not scored.</>} />
 
       {err && <div className="mt-8 rounded-xl border border-red p-6 mono text-sm text-red">track: {err}</div>}
 
@@ -170,7 +170,7 @@ function Tiles({ s, graded, verdicts, pending, loading }: { s: TrackSummary | nu
     <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-line rounded-xl overflow-hidden border border-line">
       {items.map(i => (
         <div key={i.k} className="bg-bg-1 p-5 md:p-6 min-w-0">
-          <div className={`display-num text-2xl xl:text-3xl truncate ${i.red ? "text-red" : ""}`}>{loading ? <span className="shimmer">00</span> : i.v}</div>
+          <div className={`display-num text-2xl xl:text-3xl break-words leading-tight ${i.red ? "text-red" : ""}`}>{loading ? <span className="shimmer">00</span> : i.v}</div>
           <div className="mt-2 text-sm text-fg-3">{i.k}</div>
           <div className="mt-1 mono text-[11px] text-fg-4">{i.sub}</div>
         </div>

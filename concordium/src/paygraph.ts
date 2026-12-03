@@ -56,6 +56,8 @@ export interface PaymentGraph {
   /** account → token ids it owns or receives for */
   agentsByAccount: Record<string, number[]>;
   payments: Payment[];
+  /** accounts whose history could not be read; a run with many failures is not a picture of the chain */
+  failed?: number;
 }
 
 /** Accounts tied to registry agents: the owner, and the payment wallet when one is set. */
@@ -70,11 +72,11 @@ export function agentAccounts(agents: RegistryAgent[]): Map<string, number[]> {
 export async function collectPaymentGraph(network: Exclude<Network, 'devnet'>, agents: RegistryAgent[], opts: { fetch?: typeof fetch; log?: (m: string) => void; concurrency?: number } = {}): Promise<PaymentGraph> {
   const accounts = agentAccounts(agents);
   const seen = new Map<string, Payment>();
-  let done = 0;
+  let done = 0, failed = 0;
   await pool([...accounts.keys()], opts.concurrency ?? 8, async acc => {
     try { for (const p of await accountTransfers(network, acc, opts.fetch ? { fetch: opts.fetch } : {})) if (accounts.has(p.from) && accounts.has(p.to)) seen.set(p.tx, p); }
-    catch (e) { opts.log?.(`  ${e instanceof Error ? e.message : e}`); }
+    catch (e) { failed++; opts.log?.(`  ${e instanceof Error ? e.message : e}`); }
     if (++done % 100 === 0) opts.log?.(`  histories ${done}/${accounts.size}`);
   });
-  return { network, at: new Date().toISOString(), accounts: accounts.size, agentsByAccount: Object.fromEntries(accounts), payments: [...seen.values()].sort((a, b) => a.at - b.at) };
+  return { network, at: new Date().toISOString(), accounts: accounts.size, agentsByAccount: Object.fromEntries(accounts), payments: [...seen.values()].sort((a, b) => a.at - b.at), failed };
 }
