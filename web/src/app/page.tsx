@@ -26,7 +26,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ m
       <LaunchFeed />
 
       <section className="mx-auto max-w-7xl px-4 sm:px-8 py-20">
-        <Header title="The swarm" copy="Facts are code, judgement is the model. Each specialist sees one evidence domain computed by deterministic, tested code and returns a typed finding. An advocate argues the other side. The judge weighs them under a rule that can override it: hard-fail vetoes, a track-weighted mean, one debate round when they split." />
+        <Header title="Agent #1: the rug swarm" copy="Sentinel grades itself first. Its own product answers whether a Solana token is a rug, and every call is sealed and graded like any other agent's. Facts are code, judgement is the model. Each specialist sees one evidence domain computed by deterministic, tested code and returns a typed finding. An advocate argues the other side. The judge weighs them under a rule that can override it: hard-fail vetoes, a track-weighted mean, one debate round when they split." />
         <AgentCards compact />
         <div className="mt-8"><Link href="/agents" className="pill pill-ghost">All agents and badges</Link></div>
       </section>

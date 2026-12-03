@@ -55,7 +55,7 @@ export function Footer() {
       <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 grid gap-10 md:grid-cols-3 text-sm">
         <div>
           <div className="display text-lg mb-3">SENTINEL<span className="text-accent">.</span></div>
-          <p className="text-fg-3 max-w-xs leading-relaxed">The rug oracle that answers for its calls. Verified by Concordium, paid over x402, every verdict sealed, graded and backed by cover.</p>
+          <p className="text-fg-3 max-w-xs leading-relaxed">The grader of agents. Ask it before you pay one. Its own rug swarm is graded agent #1: every verdict sealed on Concordium, graded, and backed by cover.</p>
         </div>
         <div className="grid grid-cols-2 gap-6">
           <ul className="space-y-2 text-fg-2">
