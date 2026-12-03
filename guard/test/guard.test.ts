@@ -186,3 +186,48 @@ suite('mandate', () => {
     await expect(old.wrap(async (m: string) => m, m => m)(MINT)).rejects.toThrow(/expired/);
   });
 });
+
+suite('SpendLock', () => {
+  const POOL = '47jp7qLdPOOL', OTHER = '3Zz9OTHER';
+  it('lets through only listed recipients and tokens, up to the total, until expiry', async () => {
+    const { SpendLock, SpendLockError } = await import('../src/lock.js');
+    let now = 1_000;
+    const lock = new SpendLock({ recipients: [POOL], tokens: { CCD: '2500000' }, expiresAt: 2_000 }, () => now);
+    const ccd = (amount: string, payTo = POOL) => ({ asset: 'CCD', amount, payTo });
+    expect(lock.select(2, [ccd('1000000')])).toEqual([ccd('1000000')]);
+    // Offers it may not take are skipped; the one it takes is reserved.
+    expect(lock.select(2, [{ asset: 'EUDemo', amount: '10000', payTo: POOL }, ccd('1000000', OTHER), ccd('1000000')])).toEqual([ccd('1000000')]);
+    expect(lock.state().CCD).toEqual({ total: '2500000', spent: '2000000', left: '500000' });
+    expect(() => lock.select(2, [ccd('1000000')])).toThrow(SpendLockError);
+    expect(() => lock.select(2, [ccd('1000000')])).toThrow(/left on the lock/);
+    now = 2_001;
+    expect(lock.refusal(ccd('1'))).toMatch(/expired/);
+    expect(lock.toSpec('4XB5')).toMatchObject({ schema: 'sentinel.spend-lock/1', owner: '4XB5', recipients: [POOL], tokens: [{ id: 'CCD', amount: '2500000' }], expiry: new Date(2_000_000).toISOString() });
+    expect(() => new SpendLock({ tokens: { CCD: '1.5' } })).toThrow();
+  });
+
+  it('a lock refusing the verdict payment blocks as the mandate, not as an error', async () => {
+    const http = mockFetch(u => (u.includes('/quick/') ? { body: CLEAN } : undefined));
+    const pay = vi.fn(async () => { const e = new Error('spend lock: token CCD is not on the lock'); e.name = 'SpendLockError'; throw e; }) as unknown as typeof fetch;
+    const d = await createGuard({ fetch: http, pay }).check(MINT, { mode: 'full' });
+    expect(d).toMatchObject({ action: 'block', source: 'mandate' });
+    expect(d.reason).toMatch(/not on the lock/);
+  });
+});
+
+suite('cover', () => {
+  it('after an allowed paid verdict, quotes and buys cover under the premium ceiling', async () => {
+    const receipt = (tx: string) => Buffer.from(JSON.stringify({ success: true, transaction: tx })).toString('base64');
+    const http = mockFetch(u => (u.includes('/quick/') ? { body: CLEAN } : u.includes('/cover/quote') ? { body: { insurable: true, premium: '625000', probability: 0.1 } } : undefined));
+    const pay = mockFetch(u => (u.includes('/x402/cover') ? { body: { insurable: true }, headers: { 'payment-response': receipt('11'.repeat(32)) } } : { body: FULL_SAFE, headers: { 'payment-response': receipt('ef'.repeat(32)) } }));
+    const d = await createGuard({ fetch: http, pay, cover: { payoutCcd: 5, maxPremiumCcd: 1 } }).check(MINT);
+    expect(d.action).toBe('allow');
+    expect(d.cover).toEqual({ status: 'bought', policyId: '11'.repeat(32), payoutCcd: 5, premiumCcd: 0.625, probability: 0.1, reason: null });
+    expect(String(pay.mock.calls[1]![0])).toBe(`${GW}/x402/cover?digest=${'ab'.repeat(32)}&payout=5`);
+    // Over the ceiling: refused without paying.
+    const pay2 = mockFetch(() => ({ body: FULL_SAFE, headers: { 'payment-response': receipt('ef'.repeat(32)) } }));
+    const d2 = await createGuard({ fetch: http, pay: pay2, cover: { payoutCcd: 5, maxPremiumCcd: 0.5 } }).check(MINT);
+    expect(d2.cover).toMatchObject({ status: 'refused', premiumCcd: 0.625 });
+    expect(pay2).toHaveBeenCalledOnce();
+  });
+});

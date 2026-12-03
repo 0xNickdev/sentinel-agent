@@ -1,0 +1,11 @@
+{
+  "network": "testnet",
+  "tokenId": 1696,
+  "tokenAddress": "JyP9WuYjNYHQnAKhuiYf1",
+  "owner": "44gSuViEghMKGsSaeVrBWncPyXbTeAMfLdnNWXFAdr7pY97DnU",
+  "agentUri": "https://api.sentinelagent.pro/agents/external/forecaster/agent-card.json",
+  "metadataHash": "9947791dcc6f2d2bfc4ef8249b65884a07fb46609005bfd9235c30c444bfd253",
+  "registerTx": "2b2ce59be217e87f2298c1170e59ebae779777d03186dd5f3c9fa6b69fdb5dd1",
+  "setUriTx": "aee8f313a673123d65b0a8e4bf768052cd27fd4a583389aa55c743ecaac56d37",
+  "resolver": "4Q6F8vgX8ESuH5B6kY47oZYssBFRea37ad4wE9Drx71HexJdvL"
+}

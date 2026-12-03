@@ -1,22 +1,33 @@
 @import "tailwindcss";
 
-/* Sentinel tokens: black, dot-matrix display type, one red, white pills. */
+/*
+ * Sentinel tokens. Dark only: charcoal ground, near-white type, one vivid green for the brand and for
+ * "this checks out", amber for caution, red only for danger. Brand green and SAFE share a hue on purpose:
+ * green on this site always means "verified, alive, paid back", never decoration.
+ */
 :root {
-  --bg: #000;
-  --bg-1: #0a0a0a;
-  --bg-2: #111;
-  --line: #1f1f1f;
-  --line-2: #2e2e2e;
-  --fg: #fff;
-  --fg-2: #b8b8b8;
-  --fg-3: #7a7a7a;
-  --fg-4: #4a4a4a;
-  --red: #ff2a2a;
-  --red-hi: #ff5a4d;
-  --red-lo: #7a0f0f;
-  --red-glow: rgba(255, 42, 42, 0.14);
-  --pill-bg: #fff;
-  --pill-fg: #000;
+  --bg: hsl(0 0% 8%);
+  --bg-1: hsl(0 0% 10%);
+  --bg-2: hsl(0 0% 13%);
+  --surface: hsl(0 0% 16%);
+  --nav-button: hsl(0 0% 18%);
+  --line: hsl(0 0% 16%);
+  --line-2: hsl(0 0% 22%);
+  --fg: hsl(0 0% 96%);
+  --fg-2: hsl(0 0% 76%);
+  --fg-3: hsl(0 0% 60%);
+  --fg-4: hsl(0 0% 50%);
+  --accent: hsl(119 99% 46%);
+  --accent-hi: hsl(119 90% 62%);
+  --accent-lo: hsl(119 70% 16%);
+  --accent-fg: hsl(0 0% 4%);
+  --amber: hsl(38 96% 56%);
+  --red: hsl(0 84% 60%);
+  --red-hi: hsl(0 90% 70%);
+  --red-lo: hsl(0 60% 22%);
+  --pill-bg: hsl(0 0% 96%);
+  --pill-fg: hsl(0 0% 8%);
+  --radius: 0.5rem;
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out-quart: cubic-bezier(0.76, 0, 0.24, 1);
   --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
@@ -27,65 +38,95 @@
   --color-bg: var(--bg);
   --color-bg-1: var(--bg-1);
   --color-bg-2: var(--bg-2);
+  --color-surface: var(--surface);
+  --color-nav-button: var(--nav-button);
   --color-line: var(--line);
   --color-line-2: var(--line-2);
   --color-fg: var(--fg);
   --color-fg-2: var(--fg-2);
   --color-fg-3: var(--fg-3);
   --color-fg-4: var(--fg-4);
+  --color-accent: var(--accent);
+  --color-accent-hi: var(--accent-hi);
+  --color-accent-lo: var(--accent-lo);
+  --color-amber: var(--amber);
   --color-red: var(--red);
   --color-red-hi: var(--red-hi);
   --color-red-lo: var(--red-lo);
-  --font-display: var(--font-doto), ui-monospace, monospace;
-  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-display: var(--font-unbounded), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-sora), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains), ui-monospace, monospace;
+  --animate-fade-up: fade-up 0.7s var(--ease-out-expo) both;
+  --animate-fade-in: fade-in 0.5s ease-out both;
 }
 
-html { color-scheme: dark; background: var(--bg); }
-body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-::selection { background: var(--red); color: #000; }
+@keyframes fade-up { 0% { opacity: 0; transform: translateY(20px); filter: blur(4px); } 100% { opacity: 1; transform: none; filter: blur(0); } }
+@keyframes fade-in { 0% { opacity: 0; } 100% { opacity: 1; } }
 
-/* Display type: Doto, square dots (ROND 0), forensic weight. */
-.display { font-family: var(--font-display); font-variation-settings: "ROND" 0; font-weight: 800; letter-spacing: -0.01em; line-height: 0.9; }
-.display-num { font-family: var(--font-display); font-variation-settings: "ROND" 0; font-weight: 500; font-variant-numeric: tabular-nums; }
+html { color-scheme: dark; background: var(--bg); scrollbar-color: var(--line-2) var(--bg); }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+::selection { background: var(--accent); color: var(--accent-fg); }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 999px; border: 2px solid var(--bg); }
+::-webkit-scrollbar-thumb:hover { background: var(--fg-4); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+a { text-underline-offset: 3px; }
+input, textarea { caret-color: var(--accent); }
 
-/* Pills */
-.pill { display: inline-flex; align-items: center; gap: 0.5rem; height: 40px; padding: 0 1.1rem; border-radius: 999px; background: var(--pill-bg); color: var(--pill-fg); font-weight: 500; font-size: 14px; line-height: 1; white-space: nowrap; transition: transform 0.12s var(--ease-snap), background 0.2s; }
-.pill:hover { transform: scale(1.02); }
+/* Display: Unbounded, wide and heavy; numbers in the same face, tabular. */
+.display { font-family: var(--font-display); font-weight: 700; letter-spacing: -0.04em; line-height: 1; text-wrap: balance; }
+.display-num { font-family: var(--font-display); font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+/* Small section labels that are not headings (table titles, panel names). */
+/* Small caps labels are set in the body face: the wide display face is for single words and big numbers only. */
+.label { font-family: var(--font-sans); font-weight: 600; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--fg-3); }
+
+/* Buttons. White is the default action, green the primary one, ghost the rest. */
+.pill { display: inline-flex; align-items: center; gap: 0.5rem; height: 40px; padding: 0 1.1rem; border-radius: var(--radius); background: var(--pill-bg); color: var(--pill-fg); font-weight: 600; font-size: 13px; letter-spacing: 0.02em; line-height: 1; white-space: nowrap; transition: transform 0.12s var(--ease-snap), background 0.2s, filter 0.2s, border-color 0.2s, color 0.2s; }
+.pill:hover { filter: brightness(0.92); }
 .pill:active { transform: scale(0.97); }
-.pill-ghost { background: transparent; color: var(--fg); border: 1px solid var(--line-2); }
-.pill-ghost:hover { border-color: var(--fg-3); }
-.pill-red { background: var(--red); color: #000; }
+.pill-ghost { background: transparent; color: var(--fg); border: 1px solid var(--line-2); font-weight: 500; }
+.pill-ghost:hover { border-color: var(--fg-4); filter: none; background: var(--bg-2); }
+.pill-accent { background: var(--accent); color: var(--accent-fg); }
+.pill-accent:hover { filter: brightness(1.1); }
+.pill-red { background: var(--red); color: hsl(0 0% 6%); }
 .pill-wrap { white-space: normal; height: auto; min-height: 40px; padding: 8px 1.1rem; text-align: center; }
-.dot { width: 6px; height: 6px; border-radius: 999px; background: var(--red); display: inline-block; }
+.btn-hero { display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem; padding: 0.85rem 1.5rem; border-radius: 4px; font-size: 13px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; transition: filter 0.2s, transform 0.12s var(--ease-snap); }
+.btn-hero:active { transform: scale(0.97); }
+@media (min-width: 768px) { .btn-hero { padding: 1rem 2rem; } }
+.dot { width: 6px; height: 6px; border-radius: 999px; background: var(--accent); display: inline-block; box-shadow: 0 0 0 3px hsl(119 99% 46% / 0.15); }
 
-/* Verdict bands: CLEAN white on black, RISKY outlined red, RUG solid red. Never green. */
-.band-SAFE { color: var(--fg); }
-.band-CAUTION { color: var(--red); -webkit-text-stroke: 1px var(--red); }
+/* Verdict bands: CLEAN green, RISKY amber, DANGER and RUGGED red. */
+.band-SAFE { color: var(--accent); }
+.band-CAUTION { color: var(--amber); }
 .band-DANGER, .band-RUGGED { color: var(--red); }
-.tile-SAFE { border-color: var(--line-2); }
-.tile-CAUTION { border-color: var(--red-lo); }
-.tile-DANGER, .tile-RUGGED { border-color: var(--red); background: linear-gradient(180deg, rgba(255,42,42,0.08), transparent 60%); }
+.tile-SAFE { border-color: hsl(119 99% 46% / 0.28); }
+.tile-CAUTION { border-color: hsl(38 96% 56% / 0.35); }
+.tile-DANGER, .tile-RUGGED { border-color: hsl(0 84% 60% / 0.6); background: linear-gradient(180deg, hsl(0 84% 60% / 0.07), transparent 60%); }
 
 /* Scan sweep for pending text */
 @keyframes sweep { from { background-position: -200% 0; } to { background-position: 200% 0; } }
-.shimmer { background: linear-gradient(90deg, var(--fg-3) 0%, var(--fg-3) 40%, var(--red) 50%, var(--fg-3) 60%, var(--fg-3) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sweep 1.6s linear infinite; }
+.shimmer { background: linear-gradient(90deg, var(--fg-4) 0%, var(--fg-4) 40%, var(--accent) 50%, var(--fg-4) 60%, var(--fg-4) 100%); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sweep 1.6s linear infinite; }
 
-/* Dot grid backdrop */
+/* Faint grid for empty grounds */
 .dots { background-image: radial-gradient(var(--line-2) 1px, transparent 1.2px); background-size: 24px 24px; }
+.grid-lines { background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px); background-size: 64px 64px; }
 
 .hairline { border-top: 1px solid var(--line); }
-.mono { font-family: var(--font-mono); font-size: 13px; }
+.mono { font-family: var(--font-mono); font-size: 13px; font-variant-numeric: tabular-nums; }
+.panel { border: 1px solid var(--line-2); background: var(--bg-1); border-radius: 12px; }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.15s !important; transition-duration: 0.15s !important; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.15s !important; }
   .shimmer { animation: none; color: var(--fg-3); }
 }
 
-/* Tables (track record, audit list): mono, hairlines, no chrome. */
+/* Tables: mono, hairlines, no chrome. */
 .tt-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-.tt { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; }
-.tt th { text-align: left; font-weight: 500; color: var(--fg-4); padding: 0 12px 10px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.tt { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 12px; font-variant-numeric: tabular-nums; }
+.tt th { text-align: left; font-weight: 500; color: var(--fg-4); padding: 0 12px 10px 0; border-bottom: 1px solid var(--line); white-space: nowrap; text-transform: uppercase; letter-spacing: 0.06em; font-size: 10px; }
+/* Unlayered rules beat Tailwind utilities: let a column ask for right alignment explicitly. */
+.tt th.text-right, .tt td.text-right { text-align: right; }
 .tt td { padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line); white-space: nowrap; vertical-align: baseline; }
 .tt tr.row { transition: background 0.15s; }
 .tt tr.row:hover { background: var(--bg-1); }
@@ -94,3 +135,12 @@ body { background: var(--bg); color: var(--fg); font-family: var(--font-sans); -
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .launch-row { animation: rise 0.5s var(--ease-out-expo) both; }
 
+/* Hero ledger: each sealed call rises once, left to right. */
+@keyframes ledger-rise { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+.ledger-bar { transform-box: fill-box; transform-origin: bottom; animation: ledger-rise 0.6s var(--ease-out-expo) both; transition: opacity 0.15s; }
+@media (prefers-reduced-motion: reduce) { .ledger-bar { animation: none; } }
+
+/* Disclosure: the body eases in when a section opens. */
+.disclosure > summary::-webkit-details-marker { display: none; }
+.disclosure[open] > .disclosure-body { animation: fade-up 0.45s var(--ease-out-expo) both; }
+@media (prefers-reduced-motion: reduce) { .disclosure[open] > .disclosure-body { animation: none; } }

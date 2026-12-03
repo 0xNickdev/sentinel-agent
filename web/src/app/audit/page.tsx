@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ago, ccdscanTx, getJSON, horizonLabel, short, type Band, type VerdictSummary } from "@/lib/api";
 import { WORD } from "@/lib/verdict";
 import { VerdictTile } from "@/components/VerdictTile";
+import { PageHead } from "@/components/Header";
 
 const BANDS: Array<{ k: Band | "all"; label: string }> = [{ k: "all", label: "All" }, { k: "RUGGED", label: "Rugged" }, { k: "DANGER", label: "Danger" }, { k: "CAUTION", label: "Risky" }, { k: "SAFE", label: "Clean" }];
 
@@ -24,22 +25,19 @@ export default function AuditPage() {
   }, [all, band, sort, q]);
   const horizons = useMemo(() => Array.from(new Set((all ?? []).flatMap(v => (v.outcomes ?? []).map(o => o.horizon)))).sort((a, b) => a - b), [all]);
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><div className="display text-red text-sm">AUDIT</div><h1 className="display text-[clamp(40px,7vw,96px)]">EVERY VERDICT</h1></div>
-        <p className="text-fg-2 max-w-md">What Sentinel said, when, about what, and what happened next. Each record hashes to the digest appended on Concordium, carries a post-quantum signature, and is graded at fixed horizons after the call.</p>
-      </div>
+    <div className="mx-auto max-w-7xl px-4 sm:px-8 pb-16">
+      <PageHead title="Every" accent="verdict" copy={<>What Sentinel said, when, about what, and what happened next. Each record hashes to the digest appended on Concordium, carries a post-quantum signature, and is graded at fixed horizons after the call.</>} />
       <div className="mt-8 flex flex-wrap items-center gap-2">
-        <div className="inline-flex rounded-full border border-line-2 p-1">
-          {BANDS.map(b => <button key={b.k} onClick={() => setBand(b.k)} className={`h-8 px-3 rounded-full text-sm ${band === b.k ? "bg-fg text-black" : "text-fg-2 hover:text-fg"}`}>{b.label}</button>)}
+        <div className="inline-flex rounded-lg border border-line-2 p-1">
+          {BANDS.map(b => <button key={b.k} onClick={() => setBand(b.k)} className={`h-8 px-3 rounded-md text-sm ${band === b.k ? "bg-fg text-bg" : "text-fg-2 hover:text-fg"}`}>{b.label}</button>)}
         </div>
-        <div className="inline-flex rounded-full border border-line-2 p-1">
-          {(["latest", "risk"] as const).map(s => <button key={s} onClick={() => setSort(s)} className={`h-8 px-3 rounded-full text-sm ${sort === s ? "bg-fg text-black" : "text-fg-2 hover:text-fg"}`}>{s === "latest" ? "Latest" : "Highest risk"}</button>)}
+        <div className="inline-flex rounded-lg border border-line-2 p-1">
+          {(["latest", "risk"] as const).map(s => <button key={s} onClick={() => setSort(s)} className={`h-8 px-3 rounded-md text-sm ${sort === s ? "bg-fg text-bg" : "text-fg-2 hover:text-fg"}`}>{s === "latest" ? "Latest" : "Highest risk"}</button>)}
         </div>
-        <div className="inline-flex rounded-full border border-line-2 p-1">
-          {(["tiles", "list"] as const).map(s => <button key={s} onClick={() => setView(s)} className={`h-8 px-3 rounded-full text-sm ${view === s ? "bg-fg text-black" : "text-fg-2 hover:text-fg"}`}>{s === "tiles" ? "Tiles" : "List · outcomes"}</button>)}
+        <div className="inline-flex rounded-lg border border-line-2 p-1">
+          {(["tiles", "list"] as const).map(s => <button key={s} onClick={() => setView(s)} className={`h-8 px-3 rounded-md text-sm ${view === s ? "bg-fg text-bg" : "text-fg-2 hover:text-fg"}`}>{s === "tiles" ? "Tiles" : "List · outcomes"}</button>)}
         </div>
-        <input value={q} onChange={e => setQ(e.target.value)} placeholder="mint or digest" className="h-10 px-4 rounded-full bg-bg-1 border border-line-2 mono text-sm outline-none focus:border-fg-3 w-full sm:w-72" />
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="mint or digest" className="h-10 px-4 rounded-lg bg-bg-1 border border-line-2 mono text-sm outline-none focus:border-accent focus:border-fg-3 w-full sm:w-72" />
         <span className="mono text-xs text-fg-4 ml-auto">{all ? `${list.length} of ${all.length}` : "loading"}</span>
       </div>
 
@@ -50,7 +48,7 @@ export default function AuditPage() {
           </AnimatePresence>
         </motion.div>
       ) : (
-        <div className="mt-6 tt-wrap rounded-2xl border border-line-2 p-4">
+        <div className="mt-6 tt-wrap rounded-xl border border-line-2 p-4">
           <table className="tt">
             <thead><tr><th>time</th><th>mint</th><th>verdict</th><th className="text-right">risk</th><th className="text-right">conf</th>{horizons.map(h => <th key={h}>{horizonLabel(h)}</th>)}<th>anchor</th><th>digest</th></tr></thead>
             <tbody>
@@ -76,8 +74,8 @@ export default function AuditPage() {
           {horizons.length > 0 && <div className="mt-3 mono text-[11px] text-fg-4">outcome per horizon after the call · ✓ the call matched (risk ≥ 50 means rug) · ✗ it did not · … not graded yet</div>}
         </div>
       )}
-      {all && !all.length && <div className="mt-6 rounded-2xl border border-line p-10 text-center text-fg-3">No verdicts stored yet.</div>}
-      {all && all.length > 0 && !list.length && <div className="mt-6 rounded-2xl border border-line p-10 text-center text-fg-3">No records match.</div>}
+      {all && !all.length && <div className="mt-6 rounded-xl border border-line p-10 text-center text-fg-3">No verdicts stored yet.</div>}
+      {all && all.length > 0 && !list.length && <div className="mt-6 rounded-xl border border-line p-10 text-center text-fg-3">No records match.</div>}
     </div>
   );
 }

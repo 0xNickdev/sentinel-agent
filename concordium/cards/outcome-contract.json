@@ -1,0 +1,17 @@
+{
+  "network": "testnet",
+  "moduleRef": "ec4b9ffc0580213bc24f09e95aee8b787d3501e9739310ffa292457c4714e046",
+  "deployTx": "5710272cd7c43b84ab4887f6e5ce494cd1897943bfe665f3e99900b5a09ea268",
+  "initTx": "1399080191b78dc0b2bca74312de8b7c145743885760497d5970fbe814a05a28",
+  "contract": {
+    "index": 13060,
+    "subindex": 0
+  },
+  "registry": {
+    "index": 12802,
+    "subindex": 0
+  },
+  "explorer": "https://testnet.ccdscan.io/contracts/13060/0",
+  "operator": "4Q6F8vgX8ESuH5B6kY47oZYssBFRea37ad4wE9Drx71HexJdvL",
+  "operatorTx": "e7ed38efb1a6551d788b62d18a7f79f34969250bb33c2aeda8e0696e2eb19bdd"
+}

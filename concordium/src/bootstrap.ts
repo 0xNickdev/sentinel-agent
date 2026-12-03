@@ -3,11 +3,15 @@
 // optional so the server comes up in dev with nothing configured and gains
 // pieces as keys and deployments appear.
 import { GuaranteeBook } from './guarantee.js';
+import { CoverBook } from './cover.js';
+import { OutcomeClient, OutcomeLedger } from './outcomes.js';
+import { sealedVerdictForecasts, TrustService } from './trust-service.js';
+import { ClaimResolver } from './claims.js';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { serve } from '@hono/node-server';
 import { loadEnv } from '@sentinel/agents';
-import { LaunchFeed, type TokenSnapshot } from '@sentinel/engine';
+import { HORIZONS, LaunchFeed, OUTCOME_RULE, type TokenSnapshot } from '@sentinel/engine';
 import { AuditClient } from './audit.js';
 import { Resolver } from './track.js';
 import { LaunchSampler } from './sampler.js';
@@ -36,6 +40,14 @@ export interface Bootstrap {
   creatorProofs: CreatorProofs | null;
   /** the verdict guarantee: refunds a paid SAFE that rugs; null without a paywall */
   guarantee: GuaranteeBook | null;
+  /** resolves price claims that name Sentinel's resolver account; null without the submitter key */
+  claims: ClaimResolver | null;
+  /** should_i_pay: registry, sealed track records and the identity-seeded payment graph; null on devnet */
+  trust: TrustService | null;
+  /** Proof-of-Outcome: Sentinel's forecasts on the outcome_registry contract; null until it is deployed (cards/outcome-contract.json) */
+  outcomes: OutcomeLedger | null;
+  /** rug cover priced by the sealed probability; null without a paywall */
+  cover: CoverBook | null;
   log: (m: string) => void;
 }
 
@@ -73,9 +85,11 @@ export function bootstrapFromEnv(root: string, log: (m: string) => void = m => c
   const auditFile = join(cardsDir, 'audit-contract.json');
   const submitter = accountFromEnv('CONCORDIUM_SUBMITTER') ?? accountFromEnv('CONCORDIUM_OWNER');
   const registryFile = join(cardsDir, 'registry.json');
-  const agentIds = existsSync(registryFile) ? Object.values(JSON.parse(readFileSync(registryFile, 'utf8')) as Record<string, { tokenId: number }>).map(r => r.tokenId) : [];
+  const registryCards = existsSync(registryFile) ? JSON.parse(readFileSync(registryFile, 'utf8')) as Record<string, { tokenId: number }> : {};
+  const agentIds = Object.values(registryCards).map(r => r.tokenId);
+  const agents = Object.fromEntries(Object.entries(registryCards).map(([name, r]) => [name, r.tokenId]));
   const audit = existsSync(auditFile) && submitter
-    ? { client: new AuditClient({ client: nodeClient(network, process.env.CONCORDIUM_NODE), network, contract: (JSON.parse(readFileSync(auditFile, 'utf8')) as { contract: { index: number; subindex: number } }).contract, log }), submitter, agentIds, network }
+    ? { client: new AuditClient({ client: nodeClient(network, process.env.CONCORDIUM_NODE), network, contract: (JSON.parse(readFileSync(auditFile, 'utf8')) as { contract: { index: number; subindex: number } }).contract, log }), submitter, agentIds, agents, network }
     : null;
   if (!audit) log('audit · off (deploy the contract: node concordium/dist/scripts/deploy-audit.js)');
 
@@ -121,6 +135,39 @@ export function bootstrapFromEnv(root: string, log: (m: string) => void = m => c
     : null;
   if (guarantee && resolver && !resolver.horizons.includes(guarantee.terms.horizon)) log(`guarantee · horizon ${guarantee.terms.horizon}s is not graded by the resolver; claims will never close`);
   log(guarantee ? `guarantee · on: ${guarantee.terms.bands.join('/')} rugged by +${guarantee.terms.horizon}s is refunded from ${pool ? pool.address.toString() : 'nobody (read-only)'}` : 'guarantee · off (needs the paywall)');
+  // Proof-of-Outcome: the submitter commits as an operator the agents' owner authorised on the contract (setOperator).
+  const outcomeFile = join(cardsDir, 'outcome-contract.json');
+  const outcomes = existsSync(outcomeFile) && submitter && process.env.SENTINEL_OUTCOMES !== '0'
+    ? new OutcomeLedger({
+        chain: new OutcomeClient({ client: nodeClient(network, process.env.CONCORDIUM_NODE), network, contract: (JSON.parse(readFileSync(outcomeFile, 'utf8')) as { contract: { index: number; subindex: number } }).contract, log }),
+        operator: submitter, agents, network, dataDir, log, lookup: digest => service.lookup({ digest }),
+        // The gateway's own forecast is the free tier: engine rules, no models. Sealed until the outcome is in.
+        quickProbability: async mint => (await service.quick(mint)).riskScore / 100,
+      })
+    : null;
+  if (outcomes) service.onVerdictStored(v => { void outcomes.onVerdict(v); });
+  log(outcomes ? `outcomes · on: forecasts committed by ${submitter!.address.toString()} for ${Object.keys(agents).length} agents` : 'outcomes · off (deploy: node concordium/dist/scripts/deploy-outcomes.js)');
+  // Trust: read-only, so it needs no keys. Sentinel's own verdicts count as sealed forecasts (anchored in the audit
+  // contract before the outcome), graded at 24 h under the current outcome rule.
+  const outcomeContract = existsSync(outcomeFile) ? (JSON.parse(readFileSync(outcomeFile, 'utf8')) as { contract: { index: number; subindex: number } }).contract : null;
+  const judgeId = agents.judge;
+  const trust = network === 'devnet' || process.env.SENTINEL_TRUST === '0' ? null : new TrustService({
+    network, cardsDir, log,
+    outcomes: outcomeContract ? new OutcomeClient({ client: nodeClient(network, process.env.CONCORDIUM_NODE), network, contract: outcomeContract, log }) : null,
+    outcomeContractLabel: outcomeContract ? `outcome_registry <${outcomeContract.index},${outcomeContract.subindex}>` : 'outcome_registry',
+    ...(typeof judgeId === 'number' ? { extraForecasts: () => sealedVerdictForecasts(service.all(), judgeId, HORIZONS.d1, OUTCOME_RULE), extraSourceLabel: 'Sentinel verdicts anchored in sentinel_audit before the outcome' } : {}),
+  });
+  // Independent resolver for other agents' forecasts that name the submitter account as resolver.
+  const claims = outcomeContract && submitter && process.env.SENTINEL_CLAIMS !== '0'
+    ? new ClaimResolver({ chain: new OutcomeClient({ client: nodeClient(network, process.env.CONCORDIUM_NODE), network, contract: outcomeContract, log }), account: submitter, log })
+    : null;
+  log(claims ? `claims · on: resolving price claims addressed to ${submitter!.address.toString()}` : 'claims · off');
+  log(trust ? `trust · on: ${JSON.stringify(trust.graphInfo() ?? 'no payment graph yet (node concordium/dist/scripts/payment-graph.js)')}` : 'trust · off');
+  // Cover: premiums are paid to the pool, which also pays the claims and anchors each policy.
+  const cover = paywall
+    ? new CoverBook({ network, pool, client: pool ? nodeClient(network, process.env.CONCORDIUM_NODE) : null, lookup: digest => service.lookup({ digest }), dataDir, log })
+    : null;
+  log(cover ? `cover · on: premiums to ${pool ? pool.address.toString() : 'nobody (read-only)'}` : 'cover · off (needs the paywall)');
   const corsOrigins = (process.env.SENTINEL_CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:3100').split(',').map(s => s.trim()).filter(Boolean);
-  return { network, baseUrl, cardsDir, dataDir, service, paywall, facilitatorUrl, audit: Boolean(audit), corsOrigins, resolver, sampler, creatorProofs, guarantee, log };
+  return { network, baseUrl, cardsDir, dataDir, service, paywall, facilitatorUrl, audit: Boolean(audit), corsOrigins, resolver, sampler, creatorProofs, guarantee, outcomes, trust, claims, cover, log };
 }

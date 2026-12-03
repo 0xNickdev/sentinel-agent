@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { getJSON, type AgentsResponse, type TrackReport, type VerdictSummary } from "@/lib/api";
 
-/** Counts as credibility: big dot-matrix numerals from the live verdict store and the track record. */
+/** Counts as credibility: live numbers from the verdict store and the track record. */
 export function StatStrip() {
   const [v, setV] = useState<VerdictSummary[] | null>(null);
   const [a, setA] = useState<AgentsResponse | null>(null);
@@ -29,16 +29,16 @@ export function StatStrip() {
     { k: "agents verified", v: a ? <>{badged}<span className="text-fg-4">/{a.agents.length}</span></> : 9, sub: a ? (badged ? "Verified by Concordium" : `${a.network} · registration pending`) : undefined, href: "/agents" },
   ];
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-line rounded-2xl overflow-hidden border border-line">
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-line rounded-xl overflow-hidden border border-line">
       {items.map(i => {
         const body = (
           <>
-            <div className={`display-num text-4xl md:text-5xl ${i.red ? "text-red" : ""}`}>{v ? i.v : <span className="shimmer">00</span>}</div>
+            <div className={`display-num text-3xl md:text-4xl ${i.red ? "text-red" : ""}`}>{v ? i.v : <span className="shimmer">00</span>}</div>
             <div className="mt-2 text-sm text-fg-3">{i.k}</div>
             {i.sub && <div className="mt-1 mono text-[11px] text-fg-4">{i.sub}</div>}
           </>
         );
-        return i.href ? <Link key={i.k} href={i.href} className="bg-black p-5 md:p-6 hover:bg-bg-1 transition-colors">{body}</Link> : <div key={i.k} className="bg-black p-5 md:p-6">{body}</div>;
+        return i.href ? <Link key={i.k} href={i.href} className="bg-bg-1 p-5 md:p-6 hover:bg-bg-2 transition-colors">{body}</Link> : <div key={i.k} className="bg-bg-1 p-5 md:p-6">{body}</div>;
       })}
     </div>
   );

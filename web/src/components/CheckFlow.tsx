@@ -62,10 +62,13 @@ export function CheckFlow({ initialMint = "", fresh = false, nonce = "" }: { ini
     src.onerror = () => { if (src.readyState === EventSource.CLOSED) return; setError("connection to the swarm was lost"); setStage("idle"); src.close(); };
   }, []);
 
-  useEffect(() => { if (initialMint) run(initialMint, fresh); return () => es.current?.close(); }, [initialMint, fresh, nonce, run]);
+  useEffect(() => {
+    if (initialMint) { run(initialMint, fresh); document.getElementById("check")?.scrollIntoView({ behavior: "smooth" }); }
+    return () => es.current?.close();
+  }, [initialMint, fresh, nonce, run]);
 
   return (
-    <section id="check" className="relative min-h-[calc(100vh-4rem)] flex flex-col">
+    <section id="check" className="relative min-h-[100svh] flex flex-col scroll-mt-0 pt-[72px] border-t border-line">
       <SwarmCanvas mode={mode} intensity={stage === "verdict" ? 0.5 : 1} />
       <div className="relative z-10 flex-1 flex flex-col justify-center py-16">
         <AnimatePresence mode="wait">
@@ -88,16 +91,16 @@ export function CheckFlow({ initialMint = "", fresh = false, nonce = "" }: { ini
                 {lanes.map((l, i) => <LaneView key={l.id} lane={l} index={i} />)}
               </div>
               {consensus && <div className="mt-4 mono text-xs text-fg-3"><span className="text-fg">CONSENSUS</span> {consensus}</div>}
-              {debate && <div className="mt-2 mono text-fg-2"><span className="text-red">DEBATE</span> {debate}</div>}
+              {debate && <div className="mt-2 mono text-fg-2"><span className="text-amber">DEBATE</span> {debate}</div>}
               {advocate.length > 0 && (
-                <div className="mt-4 rounded-2xl border border-line-2 bg-black/60 p-4">
-                  <div className="display text-sm text-fg-2 mb-2">ADVOCATE</div>
+                <div className="mt-4 rounded-xl border border-line-2 bg-bg-1/80 p-4">
+                  <div className="label mb-2">Advocate</div>
                   <div className="mono text-fg-2 space-y-1">{advocate.slice(-3).map((t, i, a) => <div key={i} className={i === a.length - 1 && !judge.length && !t.startsWith("weakest") ? "shimmer" : ""}>{t}</div>)}</div>
                 </div>
               )}
               {judge.length > 0 && (
-                <div className="mt-4 rounded-2xl border border-red/40 bg-black/60 p-4">
-                  <div className="display text-sm text-red mb-2">JUDGE</div>
+                <div className="mt-4 rounded-xl border border-accent/40 bg-bg-1/80 p-4">
+                  <div className="label text-accent mb-2">Judge</div>
                   <div className="mono text-fg-2 space-y-1">{judge.slice(-4).map((t, i, a) => <div key={i} className={i === a.length - 1 ? "shimmer" : ""}>{t}</div>)}</div>
                 </div>
               )}
@@ -123,9 +126,9 @@ function pushLine(lines: string[], delta: string): string[] {
 
 function HeroCopy() {
   return (
-    <div className="text-center mb-8">
-      <h1 className="display text-[clamp(56px,13vw,220px)] select-none">IS IT A RUG?</h1>
-      <p className="mt-4 md:mt-6 text-fg-2 text-base md:text-lg max-w-2xl mx-auto">Seven specialist agents read the chain, an advocate argues the other side, a judge decides in seconds. Every agent is <span className="text-fg">Verified by Concordium</span>; every verdict is hashed on-chain, signed post-quantum, then graded against what actually happened.</p>
+    <div className="text-center mb-10">
+      <h2 className="display uppercase text-[clamp(40px,9vw,112px)] select-none">Is it a <span className="text-accent">rug?</span></h2>
+      <p className="mt-5 md:mt-7 text-fg-3 font-light text-base md:text-lg max-w-2xl mx-auto leading-relaxed">Seven specialist agents read the chain, an advocate argues the other side, a judge decides. Every agent is <span className="text-fg">Verified by Concordium</span>; every verdict is hashed on-chain, signed post-quantum, then graded against what actually happened.</p>
     </div>
   );
 }
@@ -148,7 +151,7 @@ function TopBar({ mint, startedAt }: { mint: string; startedAt: number }) {
   const [ms, setMs] = useState(0);
   useEffect(() => { const i = setInterval(() => setMs(Date.now() - startedAt), 100); return () => clearInterval(i); }, [startedAt]);
   return (
-    <div className="flex items-center justify-between gap-3 rounded-full bg-white text-black h-11 pl-5 pr-3 font-mono text-sm">
+    <div className="flex items-center justify-between gap-3 rounded-lg bg-fg text-bg h-11 pl-5 pr-3 font-mono text-sm">
       <span className="truncate">{mint}</span>
       <span className="display-num text-base shrink-0">{(ms / 1000).toFixed(1)}s</span>
     </div>
@@ -159,9 +162,9 @@ function LaneView({ lane, index }: { lane: Lane; index: number }) {
   const f = lane.finding;
   const danger = f && f.riskScore >= 65;
   return (
-    <motion.div initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.08, duration: 0.6, ease: [0.16, 1, 0.3, 1] }} className={`rounded-2xl border ${f ? (danger ? "border-red" : "border-line-2") : "border-line"} bg-black/60 p-4 min-h-[112px]`}>
+    <motion.div initial={{ opacity: 0, x: -16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: index * 0.08, duration: 0.6, ease: [0.16, 1, 0.3, 1] }} className={`rounded-xl border ${f ? (danger ? "border-red/70" : "border-line-2") : "border-line"} bg-bg-1/80 p-4 min-h-[112px]`}>
       <div className="flex items-center justify-between gap-2">
-        <div className="display text-sm">{lane.name.toUpperCase()}</div>
+        <div className="label text-fg">{lane.name}</div>
         {f ? (
           <div className="flex items-center gap-2 mono text-xs">
             {f.revised && <span className="text-fg-4">was {f.revised.riskScore}</span>}
@@ -183,12 +186,12 @@ function ProgressDots({ active }: { active: boolean }) {
 
 /** First look from the fast tier while the swarm works: engine rules only, and it says what it did not read. */
 function QuickStrip({ q }: { q: QuickVerdict }) {
-  const tone = q.verdict === "DANGER" ? "border-red text-red" : q.verdict === "CAUTION" ? "border-fg-3 text-fg" : "border-line-2 text-fg";
+  const tone = q.verdict === "DANGER" ? "border-red/70" : q.verdict === "CAUTION" ? "border-amber/50" : "border-accent/30";
   return (
-    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }} className={`mt-4 rounded-2xl border bg-black/60 p-4 ${tone}`}>
+    <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }} className={`mt-4 rounded-xl border bg-bg-1/80 p-4 ${tone}`}>
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span className="display text-xs text-fg-4">FIRST LOOK · {(q.ms / 1000).toFixed(1)}S · NO MODELS</span>
-        <span className="display text-xl">{WORD[q.verdict]}</span>
+        <span className="label">First look · {(q.ms / 1000).toFixed(1)}s · no models</span>
+        <span className={`display text-xl band-${q.verdict}`}>{WORD[q.verdict]}</span>
         <span className="mono text-xs text-fg-3">risk {q.riskScore}/100</span>
         <span className="mono text-xs text-fg-4 ml-auto">full swarm verdict follows</span>
       </div>

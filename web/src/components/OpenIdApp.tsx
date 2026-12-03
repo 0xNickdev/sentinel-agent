@@ -12,7 +12,7 @@ export function OpenIdApp() {
   useEffect(() => { if (ok) window.location.href = deep; }, [ok, deep]);
   return (
     <div className="mx-auto max-w-md px-4 py-16 text-center">
-      <div className="display text-red text-sm">VERIFIED CREATORS</div>
+      <div className="label text-accent">Verified creators</div>
       <h1 className="display text-5xl mt-2">OPEN CONCORDIUM ID</h1>
       {ok ? (
         <>

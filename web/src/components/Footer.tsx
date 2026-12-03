@@ -9,7 +9,7 @@ export function Footer() {
     const canvas = ref.current; if (!canvas) return;
     const ctx = canvas.getContext("2d"); if (!ctx) return;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    let raf = 0, w = 0, h = 0, dpr = Math.min(2, window.devicePixelRatio || 1);
+    let raf = 0, w = 0, h = 0, dpr = Math.min(1.5, window.devicePixelRatio || 1);
     const mouse = { x: -9999, y: -9999 };
     let points: Array<{ x: number; y: number; s: number }> = [];
 
@@ -22,7 +22,7 @@ export function Footer() {
       off.width = Math.ceil(w / pitch); off.height = Math.ceil(h / pitch);
       const o = off.getContext("2d")!;
       o.fillStyle = "#fff"; o.textBaseline = "middle"; o.textAlign = "center";
-      o.font = `800 ${Math.round(off.height * 1.05)}px ${getComputedStyle(document.documentElement).getPropertyValue("--font-doto") || "monospace"}`;
+      o.font = `800 ${Math.round(off.height * 1.05)}px ${getComputedStyle(document.documentElement).getPropertyValue("--font-unbounded") || "monospace"}`;
       o.fillText("SENTINEL", off.width / 2, off.height / 2);
       const img = o.getImageData(0, 0, off.width, off.height).data;
       points = [];
@@ -34,36 +34,38 @@ export function Footer() {
       for (const p of points) {
         const d = Math.hypot(p.x - mouse.x, p.y - mouse.y);
         const k = reduced ? 1 : d < 120 ? 1 + 0.6 * (1 - d / 120) : 1;
-        ctx.fillStyle = d < 60 && !reduced ? "#ff2a2a" : "#fff";
+        ctx.fillStyle = d < 60 && !reduced ? "#0aeb06" : "#3a3a3a";
         ctx.beginPath(); ctx.arc(p.x, p.y, p.s * k, 0, Math.PI * 2); ctx.fill();
       }
     };
-    const loop = () => { draw(); if (!reduced) raf = requestAnimationFrame(loop); };
-    const onMove = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; };
-    const onLeave = () => { mouse.x = -9999; mouse.y = -9999; };
+    // Nothing moves on its own: draw once, then only when the pointer does (at most once a frame).
+    const schedule = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+    const onMove = (e: PointerEvent) => { const r = canvas.getBoundingClientRect(); mouse.x = e.clientX - r.left; mouse.y = e.clientY - r.top; if (!reduced) schedule(); };
+    const onLeave = () => { mouse.x = -9999; mouse.y = -9999; schedule(); };
     const ro = new ResizeObserver(() => { layout(); draw(); });
     ro.observe(canvas);
     document.fonts?.ready.then(() => { layout(); draw(); });
-    layout(); loop();
+    layout(); draw();
     canvas.addEventListener("pointermove", onMove); canvas.addEventListener("pointerleave", onLeave);
-    const onVis = () => { if (document.hidden) cancelAnimationFrame(raf); else if (!reduced) raf = requestAnimationFrame(loop); };
-    document.addEventListener("visibilitychange", onVis);
-    return () => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); document.removeEventListener("visibilitychange", onVis); };
+    return () => { cancelAnimationFrame(raf); ro.disconnect(); canvas.removeEventListener("pointermove", onMove); canvas.removeEventListener("pointerleave", onLeave); };
   }, []);
 
   return (
     <footer className="hairline mt-24">
-      <div className="mx-auto max-w-7xl px-4 py-12 grid gap-10 md:grid-cols-3 text-sm">
+      <div className="mx-auto max-w-7xl px-4 sm:px-8 py-14 grid gap-10 md:grid-cols-3 text-sm">
         <div>
-          <div className="display text-lg mb-3">SENTINEL</div>
-          <p className="text-fg-3 max-w-xs">An accountable anti-rug oracle for agents. Verified by Concordium, paid over x402, every verdict on an append-only audit trail.</p>
+          <div className="display text-lg mb-3">SENTINEL<span className="text-accent">.</span></div>
+          <p className="text-fg-3 max-w-xs leading-relaxed">The rug oracle that answers for its calls. Verified by Concordium, paid over x402, every verdict sealed, graded and backed by cover.</p>
         </div>
         <div className="grid grid-cols-2 gap-6">
           <ul className="space-y-2 text-fg-2">
-            <li><Link href="/audit" className="hover:text-fg">Audit explorer</Link></li>
+            <li><Link href="/outcomes" className="hover:text-fg">Outcome registry</Link></li>
+            <li><Link href="/cover" className="hover:text-fg">Rug cover</Link></li>
+            <li><Link href="/audit" className="hover:text-fg">Audit trail</Link></li>
             <li><Link href="/track" className="hover:text-fg">Track record</Link></li>
             <li><Link href="/agents" className="hover:text-fg">Agents & badges</Link></li>
             <li><Link href="/docs" className="hover:text-fg">Docs · MCP · A2A · x402</Link></li>
+            <li><Link href="/verify" className="hover:text-fg">Verified creators</Link></li>
           </ul>
           <ul className="space-y-2 text-fg-2">
             <li><a href="https://testnet.ccdscan.io" className="hover:text-fg" target="_blank" rel="noreferrer">CCDScan testnet</a></li>

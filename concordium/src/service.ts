@@ -18,7 +18,8 @@ export interface VerdictServiceOptions {
   /** pause before the primary RPC is tried again when the fallback fails too (rate limits clear in seconds); default 20 s */
   rpcRetryMs?: number;
   llm?: LLM;
-  audit?: { client: AuditClient; submitter: Account; agentIds: number[]; network: Network } | null;
+  /** `agents` maps each agent name (judge, holders, …) to its Agent Registry token id, for the ids printed on findings */
+  audit?: { client: AuditClient; submitter: Account; agentIds: number[]; agents?: Record<string, number>; network: Network } | null;
   /** directory for verdicts.jsonl and snapshot cache; memory-only when omitted */
   dataDir?: string | null;
   /** ML-DSA-65 keys for verdict signatures; from SENTINEL_PQ_SEED (ephemeral in dev) when omitted */
@@ -191,7 +192,7 @@ export class VerdictService {
     // A proof can arrive after the snapshot was cached, so it is looked up per verdict, never cached with the chain data.
     const proof = this.o.creatorProofs?.get(base.creator) ?? null;
     const snapshot = proof ? { ...base, creatorProof: { wallet: proof.wallet, claims: proof.claims, verifiedAt: proof.verifiedAt, requestTx: proof.requestTx, auditTx: proof.auditTx } } : base;
-    const v = await judgeToken(snapshot, { llm: this.llm, ...this.trackWeights(), ...this.trackCalibration(), ...(this.o.audit ? { registry: Object.fromEntries(this.o.audit.agentIds.map((id, i) => [['holders', 'snipers', 'funding', 'creator', 'contract', 'market', 'judge'][i] ?? `agent${i}`, String(id)])) } : {}) }, onEvent);
+    const v = await judgeToken(snapshot, { llm: this.llm, ...this.trackWeights(), ...this.trackCalibration(), ...(this.o.audit?.agents ? { registry: Object.fromEntries(Object.entries(this.o.audit.agents).map(([name, id]) => [name, String(id)])) } : {}) }, onEvent);
     let auditSeq: number | null = null, auditExplorer: string | null = null;
     if (this.o.audit) {
       try {
@@ -206,8 +207,13 @@ export class VerdictService {
     v.attestation.signature = signVerdict(this.keys, v);
     const stored: StoredVerdict = { ...v, stored: { at: Math.floor(Date.now() / 1000), auditSeq, auditExplorer } };
     this.remember(stored, true);
+    for (const l of this.storedListeners) { try { l(stored); } catch (e) { this.o.log?.(`verdict listener failed: ${e instanceof Error ? e.message : String(e)}`); } }
     return stored;
   }
+
+  private readonly storedListeners = new Set<(v: StoredVerdict) => void>();
+  /** Called once for every new verdict, after it is stored and anchored. Returns an unsubscribe. */
+  onVerdictStored(l: (v: StoredVerdict) => void): () => void { this.storedListeners.add(l); return () => this.storedListeners.delete(l); }
 
   private remember(v: StoredVerdict, persist: boolean) {
     this.byDigest.set(v.attestation.digest, v);

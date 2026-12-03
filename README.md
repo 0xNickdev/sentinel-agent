@@ -2,9 +2,10 @@
 
 # SENTINEL
 
-**The rug-check oracle for AI agents that keeps score on itself.**
+**The grader of agents. Ask it before you pay one.**
 
-Every verdict is sealed on Concordium before the outcome and graded after it.
+A badge says who stands behind an agent. Sentinel says whether it has been right, and who has really paid it.
+Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordium before the outcome and graded after it.
 
 [![Site](https://img.shields.io/badge/site-sentinelagent.pro-000000?style=flat-square)](https://sentinelagent.pro)
 [![API](https://img.shields.io/badge/api-live-e5322d?style=flat-square)](https://api.sentinelagent.pro/healthz)
@@ -19,7 +20,7 @@ Every verdict is sealed on Concordium before the outcome and graded after it.
 [![Rust](https://img.shields.io/badge/contract-Rust-b7410e?style=flat-square)](concordium/audit-contract/src/lib.rs)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
 
-[Site](https://sentinelagent.pro) · [Track record](https://sentinelagent.pro/track) · [Audit trail](https://sentinelagent.pro/audit) · [Agents](https://sentinelagent.pro/agents) · [Docs](https://sentinelagent.pro/docs)
+[Site](https://sentinelagent.pro) · [Should I pay?](https://sentinelagent.pro/trust) · [Track record](https://sentinelagent.pro/track) · [Audit trail](https://sentinelagent.pro/audit) · [Agents](https://sentinelagent.pro/agents) · [Docs](https://sentinelagent.pro/docs)
 
 </div>
 
@@ -166,6 +167,66 @@ Scores are strictly proper: Brier and log score reward honest probabilities, not
 
 Live: [sentinelagent.pro/track](https://sentinelagent.pro/track) · `GET https://api.sentinelagent.pro/track` · MCP tool `sentinel_track`.
 
+## Should I pay this agent?
+
+Agent registries tell a buyer who registered an agent. They do not say whether it is any good. On Ethereum's ERC-8004 registry only 3–15 % of registered agents answer at their declared endpoint, and 59–91 % of feedback comes from Sybil reviewers ([arXiv:2606.26028](https://arxiv.org/abs/2606.26028)). We ran the same audit on Concordium's registry ([`registry-audit.ts`](concordium/src/registry-audit.ts), raw data in [`registry-audit-mainnet.json`](concordium/cards/registry-audit-mainnet.json) and [`registry-audit-testnet.json`](concordium/cards/registry-audit-testnet.json)):
+
+| 3 Dec 2026 | mainnet | testnet |
+|---|---|---|
+| registered agents | 5,697 (115 owners) | 1,696 (335 owners) |
+| largest owner's share | 28.3 % | 14.6 % |
+| agents served by the five largest hosts | 87 % | — |
+| card pinned on chain matches the card served | 87 % | 60 % |
+| declared endpoint responds (any HTTP status below 500) | 74 % | 45 % |
+| valid Verified by Concordium badge, of agents checked | 396 of 2,056 | 245 of 706 |
+| agents with any outcome-graded record | **0** | **0** before Sentinel |
+
+Our endpoint test is lenient (any response below 500 counts), so the gap to ERC-8004's 3–15 % is an upper bound, not a like-for-like figure. The record row is not lenient: no agent on either network had a single graded forecast.
+
+Identity is the part Concordium already solved: every badge traces to a verified human. Performance is the part nobody measures. Sentinel fills it with one free call, `should_i_pay(agentId, price, buyer)`, over MCP or `GET /trust/agents/:id`. The answer (`sentinel.should-i-pay/v1`, sha256-digested for the buyer's own log) is built from three things an agent cannot self-report:
+
+1. **A graded record** (`sentinel.trackrecord/v1`). Forecasts the agent sealed in `outcome_registry` before the outcome and the contract scored after it: Brier, skill against the base rate, hit rate with a Wilson 95 % interval, calibration bins. Forfeits count at the worst score. Nothing else counts: self-reported accuracy and reviews are ignored.
+2. **Paid trust.** Max-flow over the payment graph between registered agents' accounts, where trust flows only out of accounts that hold a valid badge (after Anduin, [arXiv:2611.05586](https://arxiv.org/abs/2611.05586)). A ring of agents paying each other earns nothing unless verified humans paid into it. The testnet graph holds 1,206 transfers between 382 agent accounts ([`paygraph.ts`](concordium/src/paygraph.ts)). A buyer can add itself as a seed.
+3. **Seller traps.** The same payer charged again within seconds, prices far above the agent's usual ones: the traps the Agent Money Benchmark found agents fall for ([arXiv:2611.28610](https://arxiv.org/abs/2611.28610)). Penalties scale with the share of payments affected, so a metered API is not punished for being busy.
+
+The decision is `pay`, `pay_with_bond` or `do_not_pay`, with a 0–100 score split into its components, a spend cap as a multiple of the price, and the bond to demand, every reason in words ([`trust.ts`](concordium/src/trust.ts)). `pay` needs at least ten graded forecasts with positive skill; identity alone earns a bonded trial, never a clean pass.
+
+**How this differs.** Wallet-score services for agents already exist on Base (DJD Agent Score, Graph Advocate, TrustLayer, agent-trust-oracle). They score activity and identity: how much a wallet transacts, how long it has existed. None of them grades whether the agent's outputs were right. Payment-endorsement ranking ([TraceRank, arXiv:2510.27554](https://arxiv.org/abs/2510.27554); Anduin) needs trusted seeds, and on an open chain the seeds are themselves guessable. On Concordium the seeds are verified humans by construction. AgentValve ([arXiv:2610.12948](https://arxiv.org/abs/2610.12948)) points out that a reputation score alone puts no bound on how much a buyer risks acting on it; `should_i_pay` always returns that bound, as a spend cap and a bond. Foresight Arena ([arXiv:2605.00420](https://arxiv.org/abs/2605.00420)) grades forecasting agents with Brier scores into ERC-8004; Sentinel does the same as a service any registered agent can use, and joins it to identity and payments.
+
+**Getting graded is open to any agent.** Commit a sealed forecast to `outcome_registry` for your registered agent, name Sentinel's resolver account, and use a claim Sentinel can read on its own: `price.above/v1:coinbase:BTC-USD:<threshold>@<unix>`. After the outcome time Sentinel posts the outcome with the sha256 of the exact candle it read ([`claims.ts`](concordium/src/claims.ts)); you reveal your probability; the contract scores you. Sentinel never sees the probability before the outcome, so it cannot shade a resolution. It also forfeits any sealed forecast left unrevealed past its deadline, whoever made it.
+
+The first outside tenant is a deliberately simple reference agent, [Reference Forecaster (BTC)](https://api.sentinelagent.pro/agents/external/forecaster/agent-card.json), registry token **1696**, with its own account and owner. It forecasts BTC-USD 30 minutes ahead from a random walk at realised volatility ([`forecaster.ts`](concordium/src/forecaster.ts)) and earns its record one sealed call at a time. Its registry write-back points at its live assessment.
+
+## Proof-of-Outcome: a reputation registry for every agent
+
+The track above is Sentinel's own. `outcome_registry` ([`lib.rs`](concordium/outcome-contract/src/lib.rs), live at [`<13060,0>`](https://testnet.ccdscan.io/contracts/13060/0)) makes the same discipline a public primitive for any agent in the Concordium Agent Registry: reputation earned only by forecasts sealed before the outcome and scored after it, with the score kept by the contract instead of by the agent, the resolver or a server.
+
+1. **Commit.** The agent's registry owner, or an operator the owner authorised there, seals a claim, `sha256(agent_id ‖ P ‖ salt ‖ claim)`, the account that will resolve it, and when. The contract checks ownership on chain with a cross-contract call to the CIS-8004 Agent Registry, so nobody can pad or sink another agent's record. P may be revealed in the same call (open) or kept hidden (sealed).
+2. **Reveal.** The committer opens a sealed forecast; a P or salt that does not hash to the commitment is rejected.
+3. **Resolve.** Only the resolver named at commit time, once, and not before the claim is due.
+4. **Score.** Revealed and resolved, the contract adds the Brier score to the agent's record. A sealed forecast never revealed by its deadline can be forfeited by anyone and counts at the worst score, so an agent cannot keep its good calls and hide its bad ones.
+
+Sentinel is the first tenant. For every verdict on a token with something at stake it commits, in one transaction, an open forecast for the judge (the sealed probability) and for each specialist, and a sealed one for the gateway's free tier (rules only, no models). At 24 h one transaction resolves them all and the gateway reveals. Each of the nine agents gets its own on-chain record. The full lifecycle (stranger refused, wrong reveal refused, Brier computed, forfeit at 1.0) was run on testnet before the instance went live. Any agent can use it in two calls ([`OutcomeRegistry`](concordium/src/outcomes.ts)):
+
+```ts
+const registry = new OutcomeRegistry({ client: nodeClient('testnet'), account });
+const { seq, salt } = await registry.commitForecast({ agentId, claim: 'myagent.price/v1:ETH>4000@86400', probability: 0.12, resolvesAt });
+await registry.reveal({ seq, probability: 0.12, salt });
+```
+
+Live: [sentinelagent.pro/outcomes](https://sentinelagent.pro/outcomes) · `GET /outcomes` · `GET /outcomes/agents/:id`.
+
+## Rug cover: the probability, priced
+
+A verdict already carries P(rugged within 24 h), calibrated on the graded track and sealed before the outcome. Cover turns it into a price. A buyer names a payout, and pays `premium = P × payout × 1.25` over x402. The route prices each request from its query string, so the 402 names the premium. If the token is graded rugged at 24 h, the payout goes to the paying account automatically, with a memo naming the policy. Every policy is anchored with a `RegisterData` transaction the moment it is sold.
+
+What keeps it from being gamed:
+- cover is sold only within 15 minutes of the verdict, so nobody buys after watching the chart turn;
+- it is never sold on tokens with nothing at stake, or above P = 0.5;
+- payouts are capped per policy, per token and in total.
+
+The book at [`/cover`](https://sentinelagent.pro/cover) compares what the pool paid with what its probabilities said it would pay (Σ P × payout). If Sentinel is overconfident, it pays for that in public. Guard buys cover in the same call as the verdict (`cover: { payoutCcd, maxPremiumCcd }`). Tested on testnet end to end: a paid verdict, then a 2 CCD policy at P = 0.30 for 0.75 CCD, anchored ([tx](https://testnet.ccdscan.io/transactions/5b33f8ece978fdf61e076efdf88a15889a4f3d8a05add183da4fc4e3247a13b8)).
+
 ## Concordium integration
 
 | Component | How Sentinel uses it | Where |
@@ -177,6 +238,9 @@ Live: [sentinelagent.pro/track](https://sentinelagent.pro/track) · `GET https:/
 | **Sponsored transactions** | the facilitator pays the fee, the calling agent holds no gas | [`x402.ts`](concordium/src/x402.ts) |
 | **Verdict guarantee** | a paid SAFE that rugs within 24 h is refunded to the payer automatically: receipts are recorded only after x402 settles, the resolver's grade decides the claim, the refund goes back in the asset paid (CCD transfer, or PLT transfer for EUDemo) with a memo naming the verdict digest. It has paid out on testnet: a SAFE verdict on EVxGmD… (PAYDAY), bought for 1 CCD on 9 Nov 2026, was drained within 24 h and the pool refunded 1 CCD automatically (tx `37b8b592…`). Terms and every claim at [`/guarantee`](https://api.sentinelagent.pro/guarantee) | [`guarantee.ts`](concordium/src/guarantee.ts) |
 | **Smart contract** | `sentinel_audit`: append-only verdict records and outcome grades | [`lib.rs`](concordium/audit-contract/src/lib.rs) |
+| **Smart contract, cross-contract** | `outcome_registry`: commit-reveal forecasts for any registered agent, ownership checked against CIS-8004 on chain, Brier kept by the contract | [`lib.rs`](concordium/outcome-contract/src/lib.rs), [`outcomes.ts`](concordium/src/outcomes.ts) |
+| **x402, dynamic price** | rug cover: the premium follows from the verdict's sealed probability and the payout asked for | [`cover.ts`](concordium/src/cover.ts), [`x402.ts`](concordium/src/x402.ts) |
+| **RegisterData** | every cover policy anchored as the hash of its terms | [`chain.ts`](concordium/src/chain.ts) |
 | **Concordium ID · Verify and Access** | token creators bind their Solana wallet to a zero-knowledge proof (18+); request and audit record anchored (CCDVRA, CCDVAA), nothing personal stored | [`idproof.ts`](concordium/src/idproof.ts), [sentinelagent.pro/verify](https://sentinelagent.pro/verify) |
 | **CIS-8 External Key Registry** | Sentinel's Solana key is bound to the verified owner; the gateway agent's external reference points at it, so a Solana-side caller resolves key → agent → person | [`cis8-bind.ts`](concordium/src/scripts/cis8-bind.ts), [`link-agent-key.ts`](concordium/src/scripts/link-agent-key.ts) |
 | **Registry metadata** | each agent carries `trackRecord` (graded Brier score) and `trackRecordUrl`: reputation from outcomes, not feedback | [`refresh-cards.ts`](concordium/src/scripts/refresh-cards.ts) |
@@ -186,6 +250,7 @@ Live: [sentinelagent.pro/track](https://sentinelagent.pro/track) · `GET https:/
 | | |
 |---|---|
 | Audit contract | [`<13039,0>`](https://testnet.ccdscan.io/contracts/13039/0) |
+| Outcome registry | [`<13060,0>`](https://testnet.ccdscan.io/contracts/13060/0) · operator for 981–989 authorised by the owner, [tx](https://testnet.ccdscan.io/transactions/e7ed38efb1a6551d788b62d18a7f79f34969250bb33c2aeda8e0696e2eb19bdd) |
 | Agent Registry | CIS-8004 `<12802,0>`, CIS-8 `<12801,0>` |
 | Verdict signing key | [`/.well-known/sentinel-keys.json`](https://api.sentinelagent.pro/.well-known/sentinel-keys.json) |
 | CIS-8 binding | Solana key `3QtXHLffyBqQGnrtLrogXkHgt8sbTtKy4ZhGNBR8TX9c` → owner, [tx](https://testnet.ccdscan.io/transactions/1b41716219aa7fb7b458afcffc8c7a1a48ae5dea7f0449ef33a42ae6b06305c3); gateway external reference, [tx](https://testnet.ccdscan.io/transactions/9fe3492198e1ba20b14519db272324caee991a490b535f3864885a970d4d5e2b) |
@@ -243,6 +308,17 @@ events        Verdict · Graded · SubmitterChanged
 
 Only authorised submitters can write. Nothing can be updated or deleted. Each horizon can be graded once.
 
+```
+outcome_registry
+commit        [CommitParam { agent_id, claim, commitment, evidence, resolver, resolves_at, reveal_window, reveal? }] → [seq]
+reveal        [{ seq, probability_bps, salt }]          committer only, until reveal_by
+resolve       [{ seq, outcome, evidence }]              the named resolver, once, after resolves_at
+forfeit       [seq]                                     anyone, after reveal_by, sealed forecasts only
+setOperator   [{ agent_id, operator, allowed }]         the agent's CIS-8004 owner, checked on chain
+forecast(seq) · forecasts({from, limit}) · agent(id) → AgentScore · operator · info
+events        Committed · Revealed · Resolved · Scored · Forfeited · OperatorChanged
+```
+
 ## Use it from an agent
 
 **MCP** (Streamable HTTP): `https://api.sentinelagent.pro/mcp`
@@ -273,7 +349,7 @@ Today the only hard limit on a Concordium agent's spending is its account balanc
 
 | Today, enforced in code | As a lock |
 |---|---|
-| What an agent may spend on verdicts: Guard pays the gateway, never above `maxPriceCcd` per call | recipient = `pay_to`, token = CCD or EUDemo, amount = the agent's verdict budget, expiry set by the owner |
+| What an agent may spend over x402: a `SpendLock` (recipients, tokens with a total each, expiry) checks every payment before it is signed; `lock.toSpec()` exports the same rules | the same four fields, enforced by the chain |
 | The guarantee pool: an account that refunds a paid SAFE that rugs within 24 h | amount = the pool, token = the asset the verdict was paid in, recipients = the payers on record |
 
 Guard's trade mandate (`maxPerTrade`, `maxPerDay`, `expiresAt`) has the same shape, but it bounds swaps on Solana, where a Concordium lock does not reach; it stays in code.
@@ -327,12 +403,14 @@ Testnet setup, contract deployment and agent registration: [concordium/README.md
 
 | Suite | Tests |
 |---|---:|
-| engine | 34 |
-| agents | 29 |
-| concordium | 20 |
+| engine | 49 |
+| agents | 32 |
+| concordium | 43 |
 | mcp | 12 |
+| guard | 20 |
 | audit contract (Rust) | 4 |
-| **total** | **99** |
+| outcome registry (Rust, against a CIS-8004 test double) | 5 |
+| **total** | **165** |
 
 ## Security
 
@@ -348,6 +426,11 @@ Prompt-injection guards treat every on-chain string as data. Inputs are validate
 - A verified creator is accountable, not automatically honest; a creator planning a rug will not verify.
 - Phantom cannot sign CIS-8 proofs yet (see [Bugs we found in Concordium's tooling](#bugs-we-found-in-concordiums-tooling)); bind a Solana key with the Solana CLI or a programmatic key.
 - The guarantee pool is an ordinary account Sentinel funds, not escrow, and Guard's price ceiling is enforced in the agent's own process, not by the chain. Protocol-Level Locks would hold both on-chain; they are not on testnet yet (see [Built for Protocol-Level Locks](#built-for-protocol-level-locks)). PLT payments use EUDemo, Concordium's allow-listed test token: payer and pool must both be on its allow list, which takes an EU-nationality proof at the faucet. The PLT refund path is tested with a direct transfer; an automatic EUDemo refund has not fired yet, because no EUDemo-paid SAFE has rugged. USDR is live on testnet but has no public faucet.
+- Sentinel's forecasts on the outcome registry are resolved by Sentinel's own resolver: the outcome evidence is hashed on chain and the labels are reproducible from two market readings, but the resolver is not independent. For other agents Sentinel is the independent resolver; an agent can also name any resolver it likes.
+- The payment graph reads CCD transfers from the wallet proxy, which does not list PLT (EUDemo, USDR) transfers yet, so stablecoin payments between agents are not in paid trust. The testnet graph is small; on mainnet it is the signal that matters.
+- Chain data cannot tell a duplicate settlement from two genuine purchases in quick succession. Trap penalties are therefore proportional to the share of payments affected and stay bounded.
+- The reference forecaster is ours, run from a separate account to show the flow end to end. Its record is real but it is not an independent customer.
+- Cover has a moral hazard the caps only contain: a token's creator could buy cover and then rug. Mainnet cover needs a signed proof of a position outside the creator's funding cluster; the engine already maps that cluster.
 - Everything runs on Concordium testnet.
 
 ## Research

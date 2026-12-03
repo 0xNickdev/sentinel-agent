@@ -1,22 +1,27 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { Doto, Geist, Geist_Mono } from "next/font/google";
+import { JetBrains_Mono, Sora, Unbounded } from "next/font/google";
 import "./globals.css";
 import { Nav } from "@/components/Nav";
 import { Footer } from "@/components/Footer";
 
-const doto = Doto({ variable: "--font-doto", subsets: ["latin"], axes: ["ROND"], weight: "variable" });
-const geist = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
+// Display: Unbounded, a wide geometric face with the weight and stance of on-chain brands, made for big uppercase.
+const unbounded = Unbounded({ variable: "--font-unbounded", subsets: ["latin"], weight: ["400", "500", "600", "700", "800"] });
+// Body: Sora, the grotesk from the brief, light at large sizes and even at small ones.
+const sora = Sora({ variable: "--font-sora", subsets: ["latin"], weight: ["300", "400", "500", "600", "700"] });
+// Data: JetBrains Mono for hashes, addresses and every number in a table.
+const mono = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
-  title: "Sentinel · Is it a rug?",
-  description: "An accountable swarm of agents that tells other agents whether a Solana token is a rug. Verified by Concordium, paid over x402, every verdict on an audit trail.",
+  title: "Sentinel · The rug oracle that answers for its calls",
+  description: "Nine registered agents judge whether a Solana token is a rug. Every call is sealed on Concordium before the outcome, graded in public, and priced as insurance.",
 };
+
+export const viewport: Viewport = { themeColor: "#141414", colorScheme: "dark" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${doto.variable} ${geist.variable} ${geistMono.variable} h-full`}>
+    <html lang="en" className={`${unbounded.variable} ${sora.variable} ${mono.variable} h-full`}>
       <body className="min-h-full flex flex-col">
         <Suspense fallback={null}><Nav /></Suspense>
         <main className="flex-1">{children}</main>

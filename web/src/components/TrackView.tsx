@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AGENTS, ago, ccdscanTx, getJSON, horizonLabel, short, type GuaranteeReport, type LearnedWeight, type TrackReport, type TrackSummary } from "@/lib/api";
 import { WORD } from "@/lib/verdict";
+import { PageHead } from "./Header";
 
 const f2 = (x: number | null | undefined, d = 3) => (x == null ? "—" : x.toFixed(d));
 const pct = (x: number | null | undefined) => (x == null ? "—" : `${Math.round(x * 100)}%`);
@@ -24,18 +25,15 @@ export function TrackView() {
   const superseded = r?.superseded ?? [];
   const weights = r?.weights;
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><div className="display text-red text-sm">TRACK RECORD</div><h1 className="display text-[clamp(40px,7vw,96px)]">WAS IT RIGHT?</h1></div>
-        <p className="text-fg-2 max-w-md">Every verdict is sealed on Concordium before the outcome and graded after it. The forecast is the sealed <span className="mono text-fg">P(rug)</span>; a rug is liquidity down more than 99%, no trades left, the labels of arXiv:2608.20271, or a pool under 1% of market cap. On a bonding curve the liquidity is the SOL buyers put in, read from the curve price. A token with nothing at stake when it was judged is recorded and not scored.</p>
-      </div>
+    <div className="mx-auto max-w-7xl px-4 sm:px-8 pb-16">
+      <PageHead title="Was it" accent="right?" copy={<>Every verdict is sealed on Concordium before the outcome and graded after it. The forecast is the sealed <span className="mono text-fg">P(rug)</span>; a rug is liquidity down more than 99%, no trades left, the labels of arXiv:2608.20271, or a pool under 1% of market cap. On a bonding curve the liquidity is the SOL buyers put in, read from the curve price. A token with nothing at stake when it was judged is recorded and not scored.</>} />
 
-      {err && <div className="mt-8 rounded-2xl border border-red p-6 mono text-sm text-red">track: {err}</div>}
+      {err && <div className="mt-8 rounded-xl border border-red p-6 mono text-sm text-red">track: {err}</div>}
 
       <div className="mt-8 flex flex-wrap items-center gap-2">
         <span className="mono text-xs text-fg-4 mr-1">horizon</span>
-        <div className="inline-flex rounded-full border border-line-2 p-1">
-          {horizons.map(x => <button key={x.horizon} onClick={() => setH(x.horizon)} className={`h-8 px-3 rounded-full text-sm ${sel && x.horizon === sel.horizon ? "bg-fg text-black" : "text-fg-2 hover:text-fg"}`}>{x.label} <span className={sel && x.horizon === sel.horizon ? "text-black/50" : "text-fg-4"}>· {x.graded}</span></button>)}
+        <div className="inline-flex rounded-lg border border-line-2 p-1">
+          {horizons.map(x => <button key={x.horizon} onClick={() => setH(x.horizon)} className={`h-8 px-3 rounded-md text-sm ${sel && x.horizon === sel.horizon ? "bg-fg text-bg" : "text-fg-2 hover:text-fg"}`}>{x.label} <span className={sel && x.horizon === sel.horizon ? "text-black/50" : "text-fg-4"}>· {x.graded}</span></button>)}
           {!horizons.length && <span className="h-8 px-3 inline-flex items-center text-sm text-fg-4">{r ? "no horizons" : "loading"}</span>}
         </div>
         {r && <span className="mono text-xs text-fg-4 ml-auto">{r.graded} of {r.verdicts} verdicts graded · {r.pending} waiting</span>}
@@ -54,12 +52,12 @@ export function TrackView() {
 
       <div className="mt-12 grid gap-8 lg:grid-cols-2 items-start [&>*]:min-w-0">
         <div>
-          <div className="display text-sm text-red mb-4">RELIABILITY · JUDGE · {sel?.label ?? "—"}</div>
-          <div className="rounded-2xl border border-line-2 p-4">{sel ? <Reliability s={sel.judge} /> : <div className="text-fg-4 mono text-xs">loading</div>}</div>
+          <div className="label mb-4">RELIABILITY · JUDGE · {sel?.label ?? "—"}</div>
+          <div className="rounded-xl border border-line-2 p-4">{sel ? <Reliability s={sel.judge} /> : <div className="text-fg-4 mono text-xs">loading</div>}</div>
         </div>
         <div>
-          <div className="display text-sm text-red mb-4">SPECIALISTS · {sel?.label ?? "—"} · BEST BRIER FIRST</div>
-          <div className="rounded-2xl border border-line-2 p-4">
+          <div className="label mb-4">SPECIALISTS · {sel?.label ?? "—"} · BEST BRIER FIRST</div>
+          <div className="rounded-xl border border-line-2 p-4">
             {!sel || sel.agents.length === 0 ? <div className="mono text-xs text-fg-4">no graded calls yet</div> : (
               <div className="tt-wrap"><table className="tt">
                 <thead><tr><th>agent</th><th className="text-right">graded</th><th className="text-right">brier</th><th className="text-right">skill</th><th className="text-right">precision</th><th className="text-right">recall</th><th className="text-right">weight</th></tr></thead>
@@ -84,8 +82,8 @@ export function TrackView() {
       {g?.book && Object.keys(g.book).length > 0 && <Book g={g} />}
 
       <div className="mt-12">
-        <div className="flex items-baseline justify-between gap-4 mb-4"><div className="display text-sm text-red">GRADED VERDICTS · LATEST FIRST</div>{r && <span className="mono text-xs text-fg-4">{r.recent.length} rows</span>}</div>
-        <div className="rounded-2xl border border-line-2 p-4 tt-wrap">
+        <div className="flex items-baseline justify-between gap-4 mb-4"><div className="label">GRADED VERDICTS · LATEST FIRST</div>{r && <span className="mono text-xs text-fg-4">{r.recent.length} rows</span>}</div>
+        <div className="rounded-xl border border-line-2 p-4 tt-wrap">
           <table className="tt">
             <thead><tr><th>called</th><th>mint</th><th>verdict</th><th className="text-right">p(rug)</th>{horizons.map(x => <th key={x.horizon}>{x.label}</th>)}<th>grade anchor</th><th>record</th></tr></thead>
             <tbody>
@@ -128,10 +126,10 @@ function Book({ g }: { g: GuaranteeReport }) {
   return (
     <div className="mt-12">
       <div className="flex flex-wrap items-baseline justify-between gap-4 mb-4">
-        <div className="display text-sm text-red">THE COST OF BEING WRONG</div>
+        <div className="label">THE COST OF BEING WRONG</div>
         {g.pool && <a className="mono text-xs text-fg-3 hover:text-fg" href={g.pool.explorer} target="_blank" rel="noreferrer">refund pool {short(g.pool.account, 5)} ↗</a>}
       </div>
-      <div className="rounded-2xl border border-line-2 p-4">
+      <div className="rounded-xl border border-line-2 p-4">
         <div className="tt-wrap"><table className="tt">
           <thead><tr><th>asset</th><th className="text-right">paid verdicts</th><th className="text-right">earned</th><th className="text-right">refunded</th><th className="text-right">net</th><th className="text-right">still at risk</th></tr></thead>
           <tbody>{rows.map(([asset, b]) => (
@@ -169,10 +167,10 @@ function Tiles({ s, graded, verdicts, pending, loading }: { s: TrackSummary | nu
     { k: "at 50% · precision / recall", v: s ? `${pct(s.confusion.precision)} / ${pct(s.confusion.recall)}` : "—", sub: s ? `mcc ${f2(s.confusion.mcc, 2)} · tp ${s.confusion.tp} fp ${s.confusion.fp} tn ${s.confusion.tn} fn ${s.confusion.fn}` : "" },
   ];
   return (
-    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-line rounded-2xl overflow-hidden border border-line">
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-px bg-line rounded-xl overflow-hidden border border-line">
       {items.map(i => (
-        <div key={i.k} className="bg-black p-5 md:p-6 min-w-0">
-          <div className={`display-num text-3xl md:text-4xl truncate ${i.red ? "text-red" : ""}`}>{loading ? <span className="shimmer">00</span> : i.v}</div>
+        <div key={i.k} className="bg-bg-1 p-5 md:p-6 min-w-0">
+          <div className={`display-num text-2xl xl:text-3xl truncate ${i.red ? "text-red" : ""}`}>{loading ? <span className="shimmer">00</span> : i.v}</div>
           <div className="mt-2 text-sm text-fg-3">{i.k}</div>
           <div className="mt-1 mono text-[11px] text-fg-4">{i.sub}</div>
         </div>

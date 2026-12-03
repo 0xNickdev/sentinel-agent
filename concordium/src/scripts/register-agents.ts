@@ -11,7 +11,7 @@ import { TransactionHash } from '@concordium/web-sdk';
 import { loadEnv } from '@sentinel/agents';
 import { agentCards, SENTINEL_AGENT_KEYS, type SentinelAgentKey } from '../agents-manifest.js';
 import { accountFromEnv, nodeClient, updateContract } from '../chain.js';
-import { buildAgentCard, buildRegister, buildSetAgentUri, sha256Hex, tokenAddress, type Network } from '../registry.js';
+import { buildAgentCard, buildRegister, buildSetAgentUri, registeredTokenId as tokenIdFromSummary, sha256Hex, tokenAddress, type Network } from '../registry.js';
 
 loadEnv();
 const args = process.argv.slice(2);
@@ -76,23 +76,3 @@ for (const key of only) {
   log(`  badge ${addr.token_address} · card pinned ${r2.explorer}`);
 }
 console.log(JSON.stringify(registry, null, 2));
-
-/** CIS-8004 Registered event: tag 0xF0, then token id as u64 LE (see registry MCP `recent_registrations` raw_hex). */
-function tokenIdFromSummary(summary: unknown): number | null {
-  // The SDK nests contract events differently across versions (summary.events[].events, contractUpdated[].events, …):
-  // walk everything and take the first hex string that is a Registered event.
-  const hex: string[] = [];
-  const walk = (o: unknown): void => {
-    if (typeof o === 'string') { if (/^f0[0-9a-f]{18,}$/i.test(o)) hex.push(o); return; }
-    if (Array.isArray(o)) { for (const v of o) walk(v); return; }
-    if (o && typeof o === 'object') for (const v of Object.values(o)) walk(v);
-  };
-  // SDK event objects serialise to hex through toJSON; round-trip so the walker sees strings.
-  walk(JSON.parse(JSON.stringify(summary ?? null, (_, v) => (typeof v === 'bigint' ? v.toString() : v))));
-  for (const ev of hex) {
-    const len = parseInt(ev.slice(2, 4), 16);
-    if (!len || len > 8 || ev.length < 4 + len * 2) continue;
-    return parseInt(ev.slice(4, 4 + len * 2).match(/../g)!.reverse().join(''), 16);
-  }
-  return null;
-}

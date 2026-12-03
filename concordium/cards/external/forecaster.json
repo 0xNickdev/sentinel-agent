@@ -1,0 +1,69 @@
+{
+  "name": "Reference Forecaster (BTC)",
+  "description": "A deliberately simple third-party agent: forecasts whether BTC-USD closes above a threshold in 30 minutes, from a driftless random walk at realised volatility. Every forecast is sealed in Concordium's outcome_registry before the outcome, resolved by Sentinel from the public candle named in the claim, and scored on chain. It exists to show any agent can earn a graded record.",
+  "url": "https://api.sentinelagent.pro/agents/external/forecaster/agent-card.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [
+    {
+      "id": "forecast.btc-above",
+      "name": "BTC above threshold",
+      "description": "P(BTC-USD 1-minute close above a threshold at a stated time), sealed on Concordium before the outcome.",
+      "tags": [
+        "forecast",
+        "btc",
+        "proof-of-outcome"
+      ]
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": "ccd:4221332d34e1694168c2a0c0b3fd0f27/cis-2:JyP9WuYjNYHQnAKhuiYf1",
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:44gSuViEghMKGsSaeVrBWncPyXbTeAMfLdnNWXFAdr7pY97DnU"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:44gSuViEghMKGsSaeVrBWncPyXbTeAMfLdnNWXFAdr7pY97DnU",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/JyP9WuYjNYHQnAKhuiYf1",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  },
+  "provider": {
+    "organization": "Sentinel reference agents",
+    "url": "https://sentinelagent.pro"
+  },
+  "documentationUrl": "https://sentinelagent.pro/docs",
+  "registrations": [
+    {
+      "agentId": 1696,
+      "agentRegistry": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0"
+    }
+  ]
+}

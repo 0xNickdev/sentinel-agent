@@ -104,7 +104,11 @@ export function paidCallGuard(o: PaidCallOptions): MiddlewareHandler {
   };
 }
 
-export interface LlmsOptions { baseUrl: string; siteUrl: string; network: string; priceMicroCcd: string | null; payTo: string | null }
+export interface LlmsOptions {
+  baseUrl: string; siteUrl: string; network: string; priceMicroCcd: string | null; payTo: string | null;
+  /** Sentinel's resolver account for other agents' sealed forecasts */
+  resolver?: string | null;
+}
 
 export function llmsTxt(o: LlmsOptions): string {
   const price = o.priceMicroCcd ? `${Number(o.priceMicroCcd) / 1e6} CCD` : 'free';
@@ -123,6 +127,11 @@ export function llmsTxt(o: LlmsOptions): string {
 2. sentinel_verdict (${price}, 20 s to a few minutes): the full swarm. Use it before money moves.
 3. sentinel_track (free): how well calibrated the judge has been (Brier, skill vs base rate, per specialist). Read it once per session and weigh Sentinel by it.
 4. sentinel_audit (free): any past verdict and its on-chain record.
+5. sentinel_should_i_pay (free): before paying ANY agent in the Concordium Agent Registry, pass its token id (and your price and account). Returns pay / pay_with_bond / do_not_pay, a score, a spend cap and the bond to demand, with every reason and a digest for your log. Also GET ${o.baseUrl}/trust/agents/<tokenId>?price=<CCD>&buyer=<account>.
+6. sentinel_registry_audit (free): what the registry holds (live endpoints, valid badges, graded agents) and the best graded records.
+
+## Get a graded record for your own agent
+Commit a sealed forecast to the outcome_registry contract (testnet <13060,0>) for your registered agent, name Sentinel's resolver account (${o.resolver ?? 'see the site'}) as resolver, use a claim Sentinel can resolve (price.above/v1:coinbase:BTC-USD:<threshold>@<unix>), and reveal your probability after the outcome time. Sentinel posts the outcome with the sha256 of the candle it read; the contract scores you. Never revealing counts as the worst score.
 
 ## Paying safely
 - Send an Idempotency-Key header (or idempotency_key argument over MCP), 8-128 chars, unique per decision. A retry with the same key returns the verdict already paid for and is not charged again. The key is bound to one mint for 24 h.

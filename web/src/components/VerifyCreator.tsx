@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { API, ago, ccdscanTx, getJSON, short } from "@/lib/api";
+import { PageHead } from "./Header";
 
 // Wallet surfaces we touch, typed to the calls we make. No SDK in the bundle: the Concordium wallet takes the
 // verification request as JSON and serialises it itself; Phantom only signs bytes.
@@ -179,22 +180,19 @@ export function VerifyCreator() {
   ][step];
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-12">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><div className="display text-red text-sm">VERIFIED CREATORS</div><h1 className="display text-[clamp(40px,7vw,96px)]">STAND BEHIND IT</h1></div>
-        <p className="text-fg-2 max-w-md">Launching a token? Bind your creator wallet to a Concordium ID zero-knowledge proof: a real person, 18+, from a regulated identity provider. Sentinel stores no name, no date, no document. Only that the proof verified, and the two Concordium anchors anyone can check.</p>
-      </div>
+    <div className="mx-auto max-w-7xl px-4 sm:px-8 pb-16">
+      <PageHead title="Stand" accent="behind it" copy={<>Launching a token? Bind your creator wallet to a Concordium ID zero-knowledge proof: a real person, 18+, from a regulated identity provider. Sentinel stores no name, no date, no document. Only that the proof verified, and the two Concordium anchors anyone can check.</>} />
 
       <div className="mt-10 grid gap-8 lg:grid-cols-[1.2fr_1fr] items-start [&>*]:min-w-0">
-        <div className="rounded-2xl border border-line-2 p-5 sm:p-6">
+        <div className="rounded-xl border border-line-2 p-5 sm:p-6">
           <ol className="space-y-5">
             {STEPS.map((s, i) => {
               const done = i < step || (i === 4 && step === 4), cur = i === step && step < 4;
               return (
                 <li key={s.k} className="grid grid-cols-[auto_1fr] gap-4">
-                  <span className={`display-num text-lg w-9 h-9 rounded-full inline-flex items-center justify-center border ${done ? "bg-fg text-black border-fg" : cur ? "border-red text-red" : "border-line-2 text-fg-4"}`}>{i + 1}</span>
+                  <span className={`display-num text-lg w-9 h-9 rounded-full inline-flex items-center justify-center border ${done ? "bg-accent text-[hsl(0_0%_4%)] border-accent" : cur ? "border-accent text-accent" : "border-line-2 text-fg-4"}`}>{i + 1}</span>
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-baseline gap-x-3"><span className="display text-xs text-fg-4">{s.k}</span><span className={done || cur ? "text-fg" : "text-fg-3"}>{s.t}</span></div>
+                    <div className="flex flex-wrap items-baseline gap-x-3"><span className="label text-fg-4">{s.k}</span><span className={done || cur ? "text-fg" : "text-fg-3"}>{s.t}</span></div>
                     <p className="text-sm text-fg-3 mt-1">{s.d}</p>
                     {i === 0 && wallet && <div className="mono text-xs text-fg-2 mt-2 break-all">{wallet}</div>}
                     {i === 1 && req && <a className="mono text-xs text-fg-2 hover:text-fg underline decoration-line-2 mt-2 inline-block" href={req.requestExplorer} target="_blank" rel="noreferrer">CCDVRA {short(req.requestTx, 8)} ↗</a>}
@@ -217,31 +215,31 @@ export function VerifyCreator() {
                 {step >= 1 && <button onClick={proveWithIdApp} disabled={busy || !enabled} className="pill pill-ghost disabled:opacity-50">Concordium ID App · QR</button>}
               </>
             ) : (
-              <span className="display text-red">VERIFIED HUMAN CREATOR</span>
+              <span className="display text-accent">VERIFIED HUMAN CREATOR</span>
             )}
             {step === 1 && <span className="mono text-xs text-fg-4">about 10 s: waits for Concordium finalization</span>}
             {step >= 1 && step < 4 && <span className="mono text-xs text-fg-4 basis-full">ID App: scan once, then approve in Phantom and in the app; Sentinel anchors the request for that session.</span>}
             {!enabled && <span className="mono text-xs text-red">creator proofs are off on this server</span>}
           </div>
           {qr && (
-            <div className="mt-5 rounded-2xl border border-line-2 p-5 flex flex-col sm:flex-row items-center gap-5">
+            <div className="mt-5 rounded-xl border border-line-2 p-5 flex flex-col sm:flex-row items-center gap-5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={qr.img} alt="WalletConnect QR code for the Concordium ID App" width={200} height={200} className="rounded-xl bg-white p-2 shrink-0" />
               <div className="min-w-0">
-                <div className="display text-xs text-red">SCAN WITH CONCORDIUM ID APP</div>
+                <div className="label text-accent">SCAN WITH CONCORDIUM ID APP</div>
                 <p className="text-sm text-fg-3 mt-2">Scan with your phone camera (or the scanner in the Concordium ID App), approve the connection, then approve the age proof. The app proves 18+ without revealing your birth date.</p>
                 <a href={qr.uri} className="mono text-xs text-fg-2 underline decoration-line-2 mt-3 inline-block sm:hidden">open on this phone</a>
               </div>
             </div>
           )}
-          {phase && <div className="mt-4 rounded-xl border border-line-2 p-3 mono text-xs text-fg-2"><span className="text-red">●</span> {phase}</div>}
+          {phase && <div className="mt-4 rounded-xl border border-line-2 p-3 mono text-xs text-fg-2"><span className="text-accent">●</span> {phase}</div>}
           {err && <div className="mt-4 rounded-xl border border-red p-3 mono text-xs text-red break-words">{err}</div>}
         </div>
 
         <div className="space-y-8">
           <div>
-            <div className="display text-sm text-red mb-4">CHECK A CREATOR</div>
-            <div className="rounded-2xl border border-line-2 p-4">
+            <div className="label mb-4">CHECK A CREATOR</div>
+            <div className="rounded-xl border border-line-2 p-4">
               <div className="flex gap-2">
                 <input value={lookup} onChange={e => setLookup(e.target.value)} onKeyDown={e => e.key === "Enter" && check()} placeholder="Solana wallet address" className="flex-1 min-w-0 h-10 rounded-full bg-bg-1 border border-line-2 px-4 mono text-sm outline-none focus:border-fg-3" />
                 <button onClick={check} className="pill-ghost pill shrink-0">Check</button>
@@ -256,8 +254,8 @@ export function VerifyCreator() {
             </div>
           </div>
           <div>
-            <div className="display text-sm text-red mb-4">VERIFIED CREATOR WALLETS</div>
-            <div className="rounded-2xl border border-line-2 p-4 tt-wrap">
+            <div className="label mb-4">VERIFIED CREATOR WALLETS</div>
+            <div className="rounded-xl border border-line-2 p-4 tt-wrap">
               <table className="tt">
                 <thead><tr><th>wallet</th><th>claim</th><th>when</th><th>audit</th></tr></thead>
                 <tbody>
@@ -275,8 +273,8 @@ export function VerifyCreator() {
               </table>
             </div>
           </div>
-          <div className="rounded-2xl border border-line p-4 text-sm text-fg-3">
-            <div className="display text-xs text-fg-4 mb-2">WHAT IT MEANS</div>
+          <div className="rounded-xl border border-line p-4 text-sm text-fg-3">
+            <div className="label text-fg-4 mb-2">WHAT IT MEANS</div>
             A verified human is accountable, not automatically honest. The Creator agent weighs it as a strong positive for accountability; it never cancels a sell-off, an insider ring or a pullable pool.
           </div>
         </div>

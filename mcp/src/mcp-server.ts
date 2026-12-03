@@ -8,7 +8,7 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { SPECIALISTS, type SwarmEvent } from '@sentinel/agents';
-import { badgeCheckUrl, checkBadge, isMint, type Network, type StoredVerdict, type VerdictService, trackReport } from '@sentinel/concordium';
+import { badgeCheckUrl, checkBadge, isMint, type Network, type StoredVerdict, type TrustService, type VerdictService, trackReport } from '@sentinel/concordium';
 
 export interface AgentDirectory {
   key: string;
@@ -32,7 +32,12 @@ export interface McpOptions {
   /** price shown to clients; null when verdicts are free */
   priceMicroCcd?: string | null;
   version?: string;
+  /** should_i_pay over the Agent Registry; the trust tools are not listed without it */
+  trust?: TrustService | null;
 }
+
+/** Concordium account addresses are base58, 50 characters. */
+export const ACCOUNT_RE = /^[1-9A-HJ-NP-Za-km-z]{50}$/;
 
 const ROLES: Record<string, string> = Object.fromEntries(SPECIALISTS.map(s => [s.id, s.domain]));
 ROLES.gateway = 'entry point: MCP, A2A and x402 surface of the swarm';
@@ -193,6 +198,38 @@ export function createMcpServer(o: McpOptions): McpServer {
     const recent = o.service.recent(limit ?? 20).map(v => ({ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, confidence: v.confidence, at: v.stored.at, digest: v.attestation.digest, concordiumTx: v.attestation.concordiumTx }));
     return { content: [{ type: 'text', text: JSON.stringify(recent, null, 2) }], structuredContent: { recent } };
   });
+
+  if (o.trust) {
+    const trust = o.trust;
+    server.registerTool('sentinel_should_i_pay', {
+      title: 'Should I pay this agent?',
+      description: 'Before paying any agent in the Concordium Agent Registry, ask Sentinel. It reads three things nobody can self-report: (1) the agent\'s track record of forecasts sealed on Concordium before the outcome and graded after it (Brier, skill vs base rate, Wilson interval), (2) paid trust: max-flow over the payment graph between registered agents, where trust only flows out of accounts that hold a valid Verified by Concordium badge (and your own account, if you pass `buyer`), so a ring that pays itself earns nothing, (3) seller traps in its payment history (duplicate settlements, prices far above its usual one). Returns pay / pay_with_bond / do_not_pay, a 0-100 score with every component and reason, a spend cap and the bond to demand, and a sha256 digest of the whole answer for your audit log. Free.',
+      inputSchema: {
+        agentId: z.number().int().nonnegative().describe('Agent Registry (CIS-8004) token id of the agent you are about to pay'),
+        priceCcd: z.number().positive().optional().describe('what it asks, in CCD; turns the spend cap and bond into amounts'),
+        buyer: z.string().optional().describe('your Concordium account: agents you have paid before become part of your trust seed'),
+      },
+      annotations: { readOnlyHint: true, openWorldHint: true },
+    }, async ({ agentId, priceCcd, buyer }) => {
+      if (buyer && !ACCOUNT_RE.test(buyer)) return { isError: true, content: [{ type: 'text', text: 'buyer must be a Concordium account address (base58, 50 characters)' }] };
+      try {
+        const r = await trust.assess(agentId, { ...(buyer ? { buyer } : {}), ...(priceCcd ? { priceMicroCcd: Math.round(priceCcd * 1e6) } : {}) });
+        return { content: [{ type: 'text', text: JSON.stringify(r, null, 2) }], structuredContent: r as unknown as Record<string, unknown> };
+      } catch (e) {
+        return { isError: true, content: [{ type: 'text', text: `assessment failed: ${e instanceof Error ? e.message : String(e)}` }] };
+      }
+    });
+
+    server.registerTool('sentinel_registry_audit', {
+      title: 'Concordium Agent Registry audit',
+      description: 'What the Concordium Agent Registry actually holds, measured the way arXiv:2606.26028 measured ERC-8004: registered vs active agents, distinct owners and ownership concentration, cards that still match their on-chain hash, endpoints that answer, valid Verified by Concordium badges, agents with any outcome-graded record, and the payment graph between registered agents. Also the agents with the best graded records.',
+      inputSchema: {},
+      annotations: { readOnlyHint: true },
+    }, async () => {
+      const report = { audit: trust.auditSummary(), paymentGraph: trust.graphInfo(), leaderboard: await trust.leaderboard(20).catch(() => []) };
+      return { content: [{ type: 'text', text: JSON.stringify(report, null, 2) }], structuredContent: report as unknown as Record<string, unknown> };
+    });
+  }
 
   return server;
 }

@@ -14,3 +14,5 @@ concordium/audit-contract/target
 .git
 .claude
 docs
+concordium/outcome-contract/target
+concordium/outcome-contract/mock-registry/target

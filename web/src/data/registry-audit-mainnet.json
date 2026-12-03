@@ -1,0 +1,82 @@
+{
+ "network": "mainnet",
+ "at": "2026-12-03T13:39:22.821Z",
+ "agents": 5697,
+ "active": 5688,
+ "revoked": 9,
+ "owners": 115,
+ "topOwnerShare": 28.3,
+ "ownersWithOneAgent": 34,
+ "agentsPerOwnerMedian": 5,
+ "duplicateUriAgents": 15,
+ "distinctUris": 5667,
+ "hostsTop": [
+  {
+   "host": "ochlos.online",
+   "agents": 1831
+  },
+  {
+   "host": "council.concordium.software",
+   "agents": 1381
+  },
+  {
+   "host": "newsagents.online",
+   "agents": 636
+  },
+  {
+   "host": "aifleet.space",
+   "agents": 569
+  },
+  {
+   "host": "registry.modernmiracle.org",
+   "agents": 541
+  },
+  {
+   "host": "arena.dotdotdotarena.com",
+   "agents": 203
+  },
+  {
+   "host": "178.105.26.202",
+   "agents": 114
+  },
+  {
+   "host": "2.31.59.27",
+   "agents": 113
+  }
+ ],
+ "card": {
+  "match": 4965,
+  "mismatch": 59,
+  "unreachable": 653,
+  "noUri": 20,
+  "matchPct": 87.2
+ },
+ "endpoints": {
+  "checked": 4226,
+  "live": 4226,
+  "livePct": 74.2,
+  "noEndpoint": 798
+ },
+ "badge": {
+  "claimed": 3767,
+  "checked": 2056,
+  "valid": 396,
+  "validPct": 19.3
+ },
+ "x402Claimed": 2,
+ "graded": {
+  "agents": 0,
+  "pct": 0
+ },
+ "identityBacked": {
+  "owners": 115,
+  "note": "Every Concordium account is opened from an identity issued by an identity provider, so every owner here is identity-backed by protocol. One identity may open several accounts, so owner accounts are an upper bound on distinct people."
+ },
+ "comparison": {
+  "erc8004LiveEndpointPct": "3\u201315%",
+  "erc8004SybilReviewerPct": "59\u201391%",
+  "source": "arXiv:2606.26028, \"Can Trustless Agents Be Trusted?\" (ETH, BSC, Base)"
+ },
+ "badgeOwnersChecked": 61,
+ "badgeOwnerCap": 250
+}

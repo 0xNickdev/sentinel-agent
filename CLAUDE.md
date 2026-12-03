@@ -25,4 +25,4 @@ Concordium components used (judging rewards depth): Concordium ID / Verify and A
 ## Conventions
 - npm workspaces, TypeScript strict, Node 22. Tests with vitest. One package per folder above.
 - Secrets only in `.env` (gitignored); `.env.example` documents every variable.
-- Design language: black, dot-matrix display type, one red accent, white pills — same family as CARPET so the two products read as siblings, but Sentinel has its own mark.
+- Design language (redesigned 18 Nov 2026): near-black, dark only; Unbounded display, Sora body, JetBrains Mono for data; one vivid green accent hsl(119 99% 46%) that SAFE shares, amber CAUTION, red only for DANGER/RUGGED; Spline 3D hero; fade-up motion with blur.

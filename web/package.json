@@ -14,7 +14,7 @@
     "@walletconnect/sign-client": "^2.23.1",
     "animejs": "^4.5.0",
     "motion": "^14.8.0",
-    "next": "16.4.3",
+    "next": "16.4.6",
     "qrcode": "^1.5.4",
     "react": "19.3.0",
     "react-dom": "19.3.0"

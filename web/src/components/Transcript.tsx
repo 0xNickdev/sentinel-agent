@@ -31,9 +31,9 @@ export function Transcript({ lines, title = "sentinel › swarm transcript", aut
   const replay = () => { setShown(0); setPlaying(true); };
   const total = lines.length ? lines[lines.length - 1]!.t : 0;
   return (
-    <div className="rounded-2xl border border-line-2 bg-black overflow-hidden">
+    <div className="rounded-xl border border-line-2 bg-bg-1 overflow-hidden">
       <div className="flex items-center justify-between px-4 h-10 border-b border-line mono text-xs text-fg-3">
-        <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-red" />{title}</span>
+        <span className="flex items-center gap-2"><span className="w-2 h-2 rounded-full bg-accent" />{title}</span>
         <span className="flex items-center gap-3"><span>{(total / 1000).toFixed(1)}s real time</span><button onClick={replay} className="pill h-7 text-xs">{playing ? "replaying…" : "Replay"}</button></span>
       </div>
       <div ref={box} className="p-4 mono text-[12px] leading-5 max-h-[28rem] overflow-y-auto">
@@ -44,7 +44,7 @@ export function Transcript({ lines, title = "sentinel › swarm transcript", aut
             <span className={l.type === "verdict" ? "text-fg font-semibold" : l.type === "veto" ? "text-red" : "text-fg-2"}>{l.text}</span>
           </div>
         ))}
-        {playing && <span className="inline-block w-2 h-4 bg-red align-middle animate-pulse" />}
+        {playing && <span className="inline-block w-2 h-4 bg-accent align-middle animate-pulse" />}
       </div>
     </div>
   );

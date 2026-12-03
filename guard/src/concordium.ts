@@ -7,6 +7,7 @@ import { AccountAddress, buildAccountSigner, buildBasicAccountSigner, parseWalle
 import { CONCORDIUM_MAINNET_CAIP2, CONCORDIUM_TESTNET_CAIP2 } from '@x402/concordium';
 import { ExactConcordiumScheme } from '@x402/concordium/exact/client';
 import { wrapFetchWithPaymentFromConfig } from '@x402/fetch';
+import type { SpendLock } from './lock.js';
 
 const GRPC = { testnet: 'grpc.testnet.concordium.com:20000', mainnet: 'grpc.mainnet.concordium.software:20000' } as const;
 
@@ -19,6 +20,8 @@ export interface PayerOptions {
   privateKeyHex?: string;
   /** pay in this asset when the gateway offers it, e.g. 'EUDemo' (an allow-listed PLT: the account must be on its list); CCD otherwise */
   asset?: string | null;
+  /** every payment must pass this lock (recipients, tokens, expiry, total) before it is signed */
+  lock?: SpendLock | null;
 }
 
 export function concordiumPayer(o: PayerOptions): typeof fetch {
@@ -35,7 +38,11 @@ export function concordiumPayer(o: PayerOptions): typeof fetch {
   return wrapFetchWithPaymentFromConfig(fetch, {
     schemes: [{ network: caip2, client: new ExactConcordiumScheme({ accountAddress: address, signer }, { grpcUrl: GRPC[network], useTls: true }) }],
     // Offers in the preferred asset first; the first offer is the one paid.
-    policies: [<R extends { asset: string }>(_v: number, reqs: R[]): R[] => (o.asset ? [...reqs.filter(r => r.asset === o.asset), ...reqs.filter(r => r.asset !== o.asset)] : reqs)],
+    policies: [
+      <R extends { asset: string }>(_v: number, reqs: R[]): R[] => (o.asset ? [...reqs.filter(r => r.asset === o.asset), ...reqs.filter(r => r.asset !== o.asset)] : reqs),
+      // Last word on what may be paid: the lock reserves the offer it lets through, or refuses them all.
+      ...(o.lock ? [o.lock.select.bind(o.lock)] : []),
+    ],
     spendControls: { allowedAssets: true },
   } as Parameters<typeof wrapFetchWithPaymentFromConfig>[1]) as typeof fetch;
 }

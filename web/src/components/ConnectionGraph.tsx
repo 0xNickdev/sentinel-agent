@@ -144,12 +144,14 @@ export function ConnectionGraph({ v }: { v: Verdict }) {
   const e = v.evidence;
   const kinds = new Set(nodes.map(n => n.kind));
   const thin = nodes.length <= 4;
+  // Nodes that send money: their label goes above, the outgoing amount sits on the line, so the two never collide.
+  const above = new Set(links.filter(l => l.label).map(l => l.a));
 
   return (
-    <div className="rounded-2xl border border-line-2 bg-black/60 overflow-hidden">
+    <div className="rounded-xl border border-line-2 bg-bg-1/80 overflow-hidden">
       <style>{`@keyframes cg-dash{to{stroke-dashoffset:-24}}@keyframes cg-in{from{opacity:0;transform:scale(.4)}to{opacity:1;transform:scale(1)}}.cg-flow{animation:cg-dash 1.2s linear infinite}.cg-node{transform-box:fill-box;transform-origin:center;animation:cg-in .5s var(--ease-out-expo) both}@media (prefers-reduced-motion:reduce){.cg-flow,.cg-node{animation:none}}`}</style>
       <div className="flex flex-wrap items-baseline justify-between gap-2 px-4 pt-4">
-        <div className="display text-xs">CONNECTIONS</div>
+        <div className="label">CONNECTIONS</div>
         <div className="mono text-[11px] text-fg-3">{[pl((e.holders.top ?? []).length, "top holder"), `${pl(e.linked.clusters.length, "funding cluster")} of ${e.linked.checked} traced`, pl(e.snipers.wallets.length, "sniper"), pl(e.flows?.trails.length ?? 0, "money trail")].join(" · ")}</div>
       </div>
       <div className="relative">
@@ -168,7 +170,12 @@ export function ConnectionGraph({ v }: { v: Verdict }) {
               return (
                 <g key={i} opacity={on ? 1 : 0.08}>
                   <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke={stroke} strokeWidth={hover && on ? sw + 0.6 : sw} strokeDasharray={l.kind === "flow" || l.kind === "exfund" ? "6 6" : undefined} className={l.kind === "flow" ? "cg-flow" : undefined} strokeLinecap="round" />
-                  {l.label && <text x={(A.x + B.x) / 2} y={(A.y + B.y) / 2 - 4} textAnchor="middle" className="mono" style={{ fontSize: 10, fill: l.hot ? "var(--red)" : "var(--fg-3)" }}>{l.label}</text>}
+                  {l.label && (() => {
+                    // Sit the amount two thirds of the way along, pushed off the line, so it never lands on the sender's own label.
+                    const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy) || 1;
+                    const nx = -dy / len, ny = dx / len, side = ny > 0 ? -1 : 1;
+                    return <text x={A.x + dx * 0.62 + nx * 14 * side} y={A.y + dy * 0.62 + ny * 14 * side} textAnchor="middle" dominantBaseline="middle" className="mono" style={{ fontSize: 10, fill: l.hot ? "var(--red)" : "var(--fg-2)", stroke: "var(--bg-1)", strokeWidth: 4, paintOrder: "stroke", strokeLinejoin: "round" }}>{l.label}</text>;
+                  })()}
                 </g>
               );
             })}
@@ -188,14 +195,14 @@ export function ConnectionGraph({ v }: { v: Verdict }) {
                       : <circle r={n.r} fill={FILL[n.kind]} stroke={STROKE[n.kind] ?? "none"} strokeWidth={n.kind === "token" ? 2 : 1.5} />}
                     {n.kind === "token" && <text textAnchor="middle" dy="0.35em" className="display" style={{ fontSize: 10, fill: "var(--fg)" }}>{n.hot ? "!" : "●"}</text>}
                   </g>
-                  {showLabel && <text y={n.r + (n.kind === "token" ? 22 : 13)} textAnchor="middle" className="mono pointer-events-none" style={{ fontSize: n.kind === "token" ? 12 : 10, fill: n.hot ? "var(--red)" : n.kind === "token" ? "var(--fg)" : "var(--fg-3)" }}>{n.label}</text>}
+                  {showLabel && <text y={above.has(n.id) ? -(n.r + 7) : n.r + (n.kind === "token" ? 22 : 13)} textAnchor="middle" className="mono pointer-events-none" style={{ fontSize: n.kind === "token" ? 12 : 10, fill: n.hot ? "var(--red)" : n.kind === "token" ? "var(--fg)" : "var(--fg-3)" }}>{n.label}</text>}
                 </g>
               );
             })}
           </g>
         </svg>
         {h && (
-          <div className="pointer-events-none absolute left-3 top-2 rounded-lg border border-line-2 bg-black/90 px-3 py-2 mono text-[11px]">
+          <div className="pointer-events-none absolute left-3 top-2 rounded-lg border border-line-2 bg-bg/95 px-3 py-2 mono text-[11px]">
             <div className={h.hot ? "text-red" : "text-fg"}>{h.note}</div>
             {h.addr && <div className="text-fg-4">{short(h.addr, 6)} · click for Solscan</div>}
           </div>

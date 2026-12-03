@@ -33,7 +33,21 @@ export interface Decision {
   oracle: { badge: string | null; verified: boolean; owner: string | null; track: OracleTrack | null };
   /** set when this check paid for a verdict the gateway's guarantee covers: refunded automatically if the token rugs */
   guarantee: { statement: string; horizonSec: number } | null;
+  /** rug cover bought (or refused) after a paid verdict, when the guard was asked to: pays out if the token is graded rugged at the horizon */
+  cover: CoverResult | null;
   at: number;
+}
+
+/** Cover on the token the verdict was about. `policyId` is the x402 settlement of the premium (GET /cover/policies/<id>). */
+export interface CoverResult { status: 'bought' | 'refused'; policyId: string | null; payoutCcd: number; premiumCcd: number | null; probability: number | null; reason: string | null }
+
+export interface CoverOptions {
+  /** payout to insure, in CCD */
+  payoutCcd: number;
+  /** never pay more than this premium, in CCD */
+  maxPremiumCcd: number;
+  /** buy cover only on a full verdict in these bands (default SAFE: an allowed buy) */
+  onBands?: Band[];
 }
 
 /** The oracle's judge at the 24 h horizon: how many sealed verdicts have been graded, their Brier score, and skill against always forecasting the base rate (positive beats it). */
@@ -87,6 +101,8 @@ export interface GuardOptions {
   policy?: Partial<Policy>;
   /** spending limits for wrap(); a buy over a limit is blocked before any check is paid for */
   mandate?: Mandate;
+  /** after a paid verdict, insure the buy against a rug (priced from the verdict's sealed probability) */
+  cover?: CoverOptions;
   /** plain fetch for free calls (default globalThis.fetch) */
   fetch?: typeof fetch;
   registryUrl?: string;
@@ -186,7 +202,7 @@ export function createGuard(o: GuardOptions = {}): Guard {
     return v;
   }
 
-  const base = (mint: string, or: Decision['oracle']): Decision => ({ action: 'block', mint, reason: '', source: 'error', verdict: null, riskScore: null, confidence: null, vetoes: [], headline: null, audit: null, paidTx: null, oracle: or, guarantee: null, at: Math.floor(Date.now() / 1000) });
+  const base = (mint: string, or: Decision['oracle']): Decision => ({ action: 'block', mint, reason: '', source: 'error', verdict: null, riskScore: null, confidence: null, vetoes: [], headline: null, audit: null, paidTx: null, oracle: or, guarantee: null, cover: null, at: Math.floor(Date.now() / 1000) });
   const auditOf = (a?: { digest: string; concordiumTx: string | null } | null) => (a?.digest ? { digest: a.digest, concordiumTx: a.concordiumTx ?? null, url: `${site}/audit/${a.digest}` } : null);
 
   function fromFull(d: Decision, v: Full, source: Decision['source']): Decision {
@@ -250,7 +266,23 @@ export function createGuard(o: GuardOptions = {}): Guard {
       const t = g?.status === 200 ? g.body?.terms : undefined;
       if (t && out.verdict && t.bands.includes(out.verdict)) out.guarantee = { statement: t.statement ?? `refunded if it rugs within ${t.horizon}s`, horizonSec: t.horizon };
     }
+    if (o.cover && out.audit && out.verdict && (o.cover.onBands ?? ['SAFE']).includes(out.verdict) && out.action !== 'block') out.cover = await buyCover(out.audit.digest, o.cover);
     return out;
+  }
+
+  /** Quote first (free); pay the premium over x402 only when it is under the buyer's ceiling. Never throws. */
+  async function buyCover(digest: string, c: CoverOptions): Promise<CoverResult> {
+    const no = (reason: string, q?: { premium?: string | null; probability?: number | null }): CoverResult => ({ status: 'refused', policyId: null, payoutCcd: c.payoutCcd, premiumCcd: q?.premium ? Number(q.premium) / 1e6 : null, probability: q?.probability ?? null, reason });
+    try {
+      const qs = `digest=${digest}&payout=${encodeURIComponent(String(c.payoutCcd))}`;
+      const q = (await json<{ insurable?: boolean; premium?: string | null; probability?: number | null; reason?: string }>(`${gateway}/cover/quote?${qs}`)).body;
+      if (!q?.insurable || !q.premium) return no(q?.reason ?? 'not insurable', q ?? undefined);
+      if (Number(q.premium) / 1e6 > c.maxPremiumCcd) return no(`premium ${Number(q.premium) / 1e6} CCD is above your ceiling of ${c.maxPremiumCcd} CCD`, q);
+      const r = await json<{ error?: string; reason?: string }>(`${gateway}/x402/cover?${qs}`, { method: 'POST' }, o.pay!, 120_000);
+      const tx = settlement(r.headers.get('payment-response'));
+      if (r.status !== 200 || !tx) return no(`cover purchase failed: HTTP ${r.status} ${r.body?.reason ?? r.body?.error ?? ''}`.trim(), q);
+      return { status: 'bought', policyId: tx, payoutCcd: c.payoutCcd, premiumCcd: Number(q.premium) / 1e6, probability: q.probability ?? null, reason: null };
+    } catch (e) { return no(`cover purchase failed: ${e instanceof Error ? e.message : String(e)}`); }
   }
 
   async function check(mint: string, opts: CheckOptions = {}): Promise<Decision> {
@@ -261,7 +293,11 @@ export function createGuard(o: GuardOptions = {}): Guard {
     if (hit && hit.until > Date.now()) return hit.d;
     let d: Decision;
     try { d = await decide(mint, opts); }
-    catch (e) { d = { ...base(mint, { badge: null, verified: false, owner: null, track: null }), reason: `guard error, failing closed: ${e instanceof Error ? e.message : String(e)}` }; }
+    catch (e) {
+      // A spend lock refusing the payment is the owner's rule working, not a fault: report it as the mandate.
+      const locked = e instanceof Error && (e.name === 'SpendLockError' || /spend lock:/.test(e.message));
+      d = { ...base(mint, { badge: null, verified: false, owner: null, track: null }), ...(locked ? { source: 'mandate' as const } : {}), reason: locked ? (e as Error).message : `guard error, failing closed: ${e instanceof Error ? e.message : String(e)}` };
+    }
     // Never cache errors: the next attempt should try again.
     if (d.source !== 'error' && d.source !== 'oracle') cache.set(key, { d, until: Date.now() + cacheMs });
     if (cache.size > 1000) cache.delete(cache.keys().next().value!);
@@ -320,6 +356,8 @@ export function settlement(header: string | null): string | null {
 /** One line for logs and chat replies. */
 export function describe(d: Decision): string {
   const icon = d.action === 'allow' ? 'ALLOW' : d.action === 'warn' ? 'WARN' : 'BLOCK';
-  const tail = [d.guarantee ? `guaranteed: refund if it rugs within ${d.guarantee.horizonSec % 3600 === 0 ? `${d.guarantee.horizonSec / 3600} h` : `${Math.round(d.guarantee.horizonSec / 60)} min`}` : '', d.audit ? `audit ${d.audit.url}` : '', d.oracle.verified ? `oracle verified by Concordium (badge ${d.oracle.badge})` : ''].filter(Boolean).join(' · ');
+  const tail = [d.cover?.status === 'bought' ? `covered: ${d.cover.payoutCcd} CCD for ${d.cover.premiumCcd} CCD (policy ${d.cover.policyId?.slice(0, 8)})` : '', d.guarantee ? `guaranteed: refund if it rugs within ${d.guarantee.horizonSec % 3600 === 0 ? `${d.guarantee.horizonSec / 3600} h` : `${Math.round(d.guarantee.horizonSec / 60)} min`}` : '', d.audit ? `audit ${d.audit.url}` : '', d.oracle.verified ? `oracle verified by Concordium (badge ${d.oracle.badge})` : ''].filter(Boolean).join(' · ');
   return `${icon} ${d.mint.slice(0, 6)}… ${d.reason}${tail ? ` · ${tail}` : ''}`;
 }
+
+export { SpendLock, SpendLockError, type SpendLockSpec, type PayRequirement } from './lock.js';

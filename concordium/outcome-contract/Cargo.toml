@@ -1,0 +1,20 @@
+[package]
+name = "sentinel-outcomes"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Proof-of-Outcome: commit-reveal forecasts by Concordium Agent Registry agents, resolved and scored on chain"
+
+[dependencies]
+concordium-std = "11.0"
+
+[dev-dependencies]
+concordium-smart-contract-testing = "5.0"
+sha2 = "0.10"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+codegen-units = 1
+opt-level = "s"

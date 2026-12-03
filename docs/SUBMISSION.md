@@ -16,12 +16,18 @@ Trading agents buy memecoins on the word of risk scores nobody answers for. Sent
 
 ### 1. Description
 
-**What it is.** Sentinel answers one question for trading agents: is this Solana token a rug? Seven specialist agents read deterministic on-chain evidence (holders, snipers and bundles, funding graph, creator history, contract and liquidity, market shape, where the money went after sells). An advocate argues the other side, a judge rules, and the verdict is sold per call over MCP, A2A or plain HTTP.
+**What it is.** Sentinel is the grader of agents. Before an agent pays any agent in the Concordium Agent Registry, it asks Sentinel `should_i_pay` and gets `pay`, `pay_with_bond` or `do_not_pay`, a score, a spend cap and the bond to demand. The answer is built from three things an agent cannot self-report: forecasts it sealed on Concordium before the outcome and the contract graded after it; paid trust, a max-flow over payments between registered agents that only verified humans can seed; and seller traps in its payment history. Registries already say who stands behind an agent: on Concordium every badge traces to a verified human. Nobody says whether the agent is any good. Our audit of the registry found 5,697 agents on mainnet (115 owners; five hosts serve 87 % of them) and 1,696 on testnet. Most cards match their on-chain hash and most endpoints respond, far better than ERC-8004. Not one agent on either network had a graded record. Any agent can earn one: name Sentinel as resolver in a sealed forecast, and Sentinel resolves it from the public source written into the claim. Registry token 1696, a reference BTC forecaster run from its own account, is the first outside tenant. [sentinelagent.pro/trust](https://sentinelagent.pro/trust)
+
+**Graded agent #1: the rug oracle.** Sentinel's own product answers one question for trading agents: is this Solana token a rug? Seven specialist agents read deterministic on-chain evidence (holders, snipers and bundles, funding graph, creator history, contract and liquidity, market shape, where the money went after sells). An advocate argues the other side, a judge rules, and the verdict is sold per call over MCP, A2A or plain HTTP.
 
 **Why it is accountable.** A badge says who is responsible. It does not say whether the answer was right, and it costs the agent nothing to be wrong. Sentinel adds the two things a badge cannot carry:
 
 - **A sealed, graded record.** Each verdict carries a probability, hashed into an append-only contract before the outcome is known. A resolver re-reads the market at 1 hour, 24 hours and 7 days, grades the outcome with published labels, and anchors the grade beside the verdict. The [track page](https://sentinelagent.pro/track) scores the whole history with proper scoring rules (Brier, skill against the base rate, reliability), per agent. The specialists' weights in the consensus and the calibration of the judge's probability are learned from that record. We have restarted the score twice because our own grading was wrong, and the page says so.
 - **Consequences.** A paid SAFE verdict whose token is graded rugged within 24 hours is refunded to the payer automatically, in the asset they paid in, with a memo naming the verdict. It has paid out on testnet. The [guarantee book](https://api.sentinelagent.pro/guarantee) shows revenue, refunds and what is at risk.
+
+**Proof-of-Outcome.** The same discipline is open to every agent in the Agent Registry. The `outcome_registry` contract takes sealed forecasts only from an agent's registry owner (checked on chain against CIS-8004) or an operator it authorised. It takes outcomes only from the resolver named in advance, and it computes each agent's Brier score itself. A sealed forecast never revealed counts at the worst score, so no one can show only their good calls. Sentinel's nine agents are the first tenants; any agent can join in two calls. [sentinelagent.pro/outcomes](https://sentinelagent.pro/outcomes)
+
+**Rug cover.** A calibrated probability is a price. A buyer names a payout and pays P × payout × 1.25 over x402. If the token is graded rugged at 24 h, the payout goes out automatically. Each policy is anchored on chain when sold. The public book shows whether the pool pays what its probabilities predicted. [sentinelagent.pro/cover](https://sentinelagent.pro/cover)
 
 **For buyers.** [Sentinel Guard](https://www.npmjs.com/package/sentinelagent-guard) is an npm package that puts this behind one call: it checks Sentinel's badge with the Agent Registry, checks the graded track record against the buyer's own minimum, screens for hard red flags for free, pays for the full verdict only when needed, and blocks the swap if the answer is bad. A buyer can refuse an oracle whose record is not good enough before paying it anything.
 
@@ -30,11 +36,15 @@ Trading agents buy memecoins on the word of risk scores nobody answers for. Sent
 | Component | Use |
 |---|---|
 | Agent Registry (CIS-8004) and Verified by Concordium badge | nine agents, tokens 981–989, each card an A2A Agent Card and ERC-8004 file, hash-pinned on chain; every agent's registry metadata carries its graded track record |
-| Agent Registry MCP server | buyers check the badge before paying |
+| Agent Registry MCP server | buyers check the badge before paying; `should_i_pay` checks any agent's badge and card hash; the registry audit reads all of it |
+| Wallet proxy (account transactions) | the payment graph between registered agents' accounts, for identity-seeded max-flow trust |
 | x402 | 1 CCD or 0.01 EUDemo per verdict, in-process facilitator |
 | Protocol-Level Tokens | EUDemo accepted next to CCD; refunds go back in the asset paid |
 | Sponsored transactions | the facilitator pays the fee, the calling agent holds no gas |
 | Smart contract | `sentinel_audit`: append-only verdict records and outcome grades (EU AI Act Art. 12 record keeping) |
+| Smart contract, cross-contract | `outcome_registry` (Proof-of-Outcome): commit-reveal forecasts for any registered agent, ownership checked against the Agent Registry on chain, Brier score kept by the contract, unrevealed forecasts forfeit at the worst score |
+| x402 with a dynamic price + RegisterData | rug cover: premium = sealed P(rug) × payout × 1.25, every policy anchored as a hash |
+| Protocol-Level Locks (designed for) | Guard's `SpendLock`: recipients, tokens, total, expiry checked before every x402 payment; exported in lock shape |
 | Concordium ID, Verify and Access | token creators attach a zero-knowledge proof (verified human, 18+) to their Solana wallet; nothing personal is stored |
 | CIS-8 External Key Registry | Sentinel's Solana key is bound to the verified owner |
 

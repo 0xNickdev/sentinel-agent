@@ -50,7 +50,26 @@ export interface TxResult { hash: string; blockHash: string; explorer: string; s
 export const explorerTx = (network: Network, hash: string) => `https://${network === 'mainnet' ? '' : 'testnet.'}ccdscan.io/transactions/${hash}`;
 export const explorerContract = (network: Network, index: number, subindex = 0) => `https://${network === 'mainnet' ? '' : 'testnet.'}ccdscan.io/contracts/${index}/${subindex}`;
 
-async function send(client: ConcordiumGRPCNodeClient, network: Network, account: Account, type: AccountTransactionType, payload: AccountTransaction['payload'], log?: (m: string) => void): Promise<TxResult> {
+/**
+ * One transaction at a time per account: the next nonce is read from the node, so two sends from the same account
+ * in flight would take the same nonce and one would be refused. The resolver, the outcome ledger and the audit
+ * record share the submitter account; this queue keeps them in line.
+ */
+const accountQueues = new Map<string, Promise<unknown>>();
+export function inAccountQueue<T>(account: Account, f: () => Promise<T>): Promise<T> {
+  const key = account.address.toString();
+  const p = (accountQueues.get(key) ?? Promise.resolve()).then(f, f);
+  const tail = p.catch(() => undefined);
+  accountQueues.set(key, tail);
+  void tail.then(() => { if (accountQueues.get(key) === tail) accountQueues.delete(key); });
+  return p;
+}
+
+function send(client: ConcordiumGRPCNodeClient, network: Network, account: Account, type: AccountTransactionType, payload: AccountTransaction['payload'], log?: (m: string) => void): Promise<TxResult> {
+  return inAccountQueue(account, () => sendNow(client, network, account, type, payload, log));
+}
+
+async function sendNow(client: ConcordiumGRPCNodeClient, network: Network, account: Account, type: AccountTransactionType, payload: AccountTransaction['payload'], log?: (m: string) => void): Promise<TxResult> {
   const { nonce } = await client.getNextAccountNonce(account.address);
   const tx: AccountTransaction = { type, header: { sender: account.address, nonce, expiry: TransactionExpiry.futureMinutes(5) }, payload };
   const signature = await signTransaction(tx, account.signer);
@@ -119,7 +138,11 @@ export async function initContract(client: ConcordiumGRPCNodeClient, network: Ne
  * unit. Validated against the chain first, so an allow-list or balance problem fails here with a readable error
  * instead of as a rejected transaction.
  */
-export async function transferPlt(client: ConcordiumGRPCNodeClient, network: Network, account: Account, tokenId: string, to: string, amount: bigint, memo: string, log?: (m: string) => void): Promise<TxResult> {
+export function transferPlt(client: ConcordiumGRPCNodeClient, network: Network, account: Account, tokenId: string, to: string, amount: bigint, memo: string, log?: (m: string) => void): Promise<TxResult> {
+  return inAccountQueue(account, () => transferPltNow(client, network, account, tokenId, to, amount, memo, log));
+}
+
+async function transferPltNow(client: ConcordiumGRPCNodeClient, network: Network, account: Account, tokenId: string, to: string, amount: bigint, memo: string, log?: (m: string) => void): Promise<TxResult> {
   const token = await Token.fromId(client, TokenId.fromString(tokenId));
   const hash = await Token.transfer(token, account.address, { recipient: AccountAddress.fromBase58(to), amount: TokenAmount.create(amount, token.info.state.decimals), memo: CborMemo.fromString(memo) }, account.signer, undefined, { autoScale: false, validate: true });
   const hex = TransactionHash.toHexString(hash);
@@ -129,4 +152,14 @@ export async function transferPlt(client: ConcordiumGRPCNodeClient, network: Net
   const reject = getTransactionRejectReason(result.summary);
   if (reject) throw new Error(`transaction ${hex} rejected: ${JSON.stringify(reject, (_, v) => (typeof v === 'bigint' ? v.toString() : v))}`);
   return { hash: hex, blockHash: result.blockHash.toString(), explorer: explorerTx(network, hex), summary: result.summary };
+}
+
+/**
+ * Anchor up to 256 bytes on chain with a RegisterData transaction (the pattern for proving a log or a record existed
+ * at a point in time without putting the record itself on chain). `dataHex` is usually a sha256.
+ */
+export function registerData(client: ConcordiumGRPCNodeClient, network: Network, account: Account, dataHex: string, log?: (m: string) => void): Promise<TxResult> {
+  const b = Buffer.from(dataHex, 'hex');
+  if (!b.length || b.length > 256) throw new Error(`registerData: 1..256 bytes, got ${b.length}`);
+  return send(client, network, account, AccountTransactionType.RegisterData, { data: new DataBlob(toArrayBuffer(b)) }, log);
 }

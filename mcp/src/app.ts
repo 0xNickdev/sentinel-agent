@@ -7,10 +7,10 @@ import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
-import { acceptedPayment, gatewayApp, paywall, settledPayment, type CreatorProofs, type GuaranteeBook, type PaywallOptions, type VerdictService, type Network } from '@sentinel/concordium';
+import { acceptedPayment, dynamicPaywall, gatewayApp, parseCcd, paywall, settledPayment, CoverBook, type CreatorProofs, type GuaranteeBook, type OutcomeLedger, type PaywallOptions, type TrustService, type VerdictService, type Network } from '@sentinel/concordium';
 import { rateLimit } from './hardening.js';
 import { badgeExtension, mountA2A } from './a2a.js';
-import { agentDirectory, mountMcp, verdictView, type McpOptions } from './mcp-server.js';
+import { ACCOUNT_RE, agentDirectory, mountMcp, verdictView, type McpOptions } from './mcp-server.js';
 import { IdempotencyStore, llmsTxt, paidCallGuard } from './onboarding.js';
 
 export interface SentinelAppOptions {
@@ -28,6 +28,12 @@ export interface SentinelAppOptions {
   creatorProofs?: CreatorProofs | null;
   /** the verdict guarantee; paid verdicts are recorded once their payment settles */
   guarantee?: GuaranteeBook | null;
+  /** Proof-of-Outcome ledger: GET /outcomes answers 404 without it */
+  outcomes?: OutcomeLedger | null;
+  /** should_i_pay: /trust routes and the MCP trust tools; absent = not served */
+  trust?: TrustService | null;
+  /** rug cover sold over x402; needs the paywall */
+  cover?: CoverBook | null;
   /** public site, linked from /llms.txt (default https://sentinelagent.pro) */
   siteUrl?: string;
   log?: (m: string) => void;
@@ -40,7 +46,7 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
   // CIS-8 binding of Sentinel's Solana key to the owner (cis8-bind.ts); shown on the agents page.
   const cis8File = join(o.cardsDir, 'cis8.json');
   const cis8 = existsSync(cis8File) ? JSON.parse(readFileSync(cis8File, 'utf8')) as Record<string, unknown> : null;
-  const mcpOpts: McpOptions = { service: o.service, network: o.network, baseUrl: o.baseUrl, ...(registry ? { registry } : {}), priceMicroCcd: o.paywall?.priceMicroCcd ?? null };
+  const mcpOpts: McpOptions = { service: o.service, network: o.network, baseUrl: o.baseUrl, ...(registry ? { registry } : {}), priceMicroCcd: o.paywall?.priceMicroCcd ?? null, trust: o.trust ?? null };
 
   const app = new Hono();
   // Edge hygiene first: headers, request size, origins, abuse throttling.
@@ -52,7 +58,7 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
   const guard = paidCallGuard({ service: o.service, store: new IdempotencyStore(), priceMicroCcd: o.paywall?.priceMicroCcd ?? null, view: v => verdictView(v, mcpOpts) });
   app.use('/mcp', guard);
   app.use('/x402/verdict', guard);
-  const llms = llmsTxt({ baseUrl: o.baseUrl, siteUrl: o.siteUrl ?? 'https://sentinelagent.pro', network: o.network, priceMicroCcd: o.paywall?.priceMicroCcd ?? null, payTo: o.paywall?.payTo ?? null });
+  const llms = llmsTxt({ baseUrl: o.baseUrl, siteUrl: o.siteUrl ?? 'https://sentinelagent.pro', network: o.network, priceMicroCcd: o.paywall?.priceMicroCcd ?? null, payTo: o.paywall?.payTo ?? null, resolver: process.env.CONCORDIUM_SUBMITTER_ADDRESS ?? null });
   app.get('/llms.txt', c => c.text(llms, 200, { 'cache-control': 'public, max-age=300' }));
   // Guarantee receipts: after the x402 layer has settled (PAYMENT-RESPONSE carries payer and transaction), read the
   // verdict digest from the answer and record who paid for it. Unsettled or replayed calls carry no receipt.
@@ -81,6 +87,71 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
     const d = c.req.param('digest');
     return c.json({ digest: d, terms: book.terms, buyers: book.forDigest(d) ?? [] });
   });
+  // Proof-of-Outcome: every forecast and score is read back from the outcome_registry contract.
+  const ledger = o.outcomes ?? null;
+  app.get('/outcomes', async c => {
+    if (!ledger) return c.json({ error: 'the outcome registry is not configured on this server' }, 404);
+    try { return c.json(await ledger.report(Math.min(100, Number(c.req.query('limit') ?? 50) || 50)), 200, { 'cache-control': 'public, max-age=30' }); }
+    catch (e) { o.log?.(`outcomes · report failed: ${e instanceof Error ? e.message : String(e)}`); return c.json({ error: 'could not read the outcome registry' }, 502); }
+  });
+  app.get('/outcomes/agents/:id', async c => {
+    if (!ledger) return c.json({ error: 'the outcome registry is not configured on this server' }, 404);
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id) || id < 0) return c.json({ error: 'agent id must be an Agent Registry token id' }, 400);
+    try { return c.json(await ledger.agentReport(id), 200, { 'cache-control': 'public, max-age=30' }); }
+    catch (e) { o.log?.(`outcomes · agent ${id} failed: ${e instanceof Error ? e.message : String(e)}`); return c.json({ error: 'could not read the outcome registry' }, 502); }
+  });
+  // Should I pay this agent? Free, read-only, for any agent in the Concordium Agent Registry.
+  const trust = o.trust ?? null;
+  app.get('/trust/audit', c => {
+    if (!trust) return c.json({ error: 'trust is not configured on this server' }, 404);
+    return c.json({ audit: trust.auditSummary(), paymentGraph: trust.graphInfo() }, 200, { 'cache-control': 'public, max-age=300' });
+  });
+  app.get('/trust/leaderboard', async c => {
+    if (!trust) return c.json({ error: 'trust is not configured on this server' }, 404);
+    try { return c.json({ agents: await trust.leaderboard(Math.min(100, Number(c.req.query('limit') ?? 50) || 50)) }, 200, { 'cache-control': 'public, max-age=60' }); }
+    catch (e) { o.log?.(`trust · leaderboard failed: ${e instanceof Error ? e.message : String(e)}`); return c.json({ error: 'could not read the track records' }, 502); }
+  });
+  app.get('/trust/agents/:id', async c => {
+    if (!trust) return c.json({ error: 'trust is not configured on this server' }, 404);
+    const id = Number(c.req.param('id'));
+    if (!Number.isSafeInteger(id) || id < 0) return c.json({ error: 'agent id must be an Agent Registry token id' }, 400);
+    const buyer = c.req.query('buyer');
+    if (buyer && !ACCOUNT_RE.test(buyer)) return c.json({ error: 'buyer must be a Concordium account address' }, 400);
+    const price = c.req.query('price') ? parseCcd(c.req.query('price')) : null;
+    if (c.req.query('price') && price == null) return c.json({ error: 'price is an amount of CCD, e.g. 0.5' }, 400);
+    try { return c.json(await trust.assess(id, { ...(buyer ? { buyer } : {}), ...(price != null ? { priceMicroCcd: Number(price) } : {}) }), 200, { 'cache-control': 'public, max-age=30' }); }
+    catch (e) { o.log?.(`trust · agent ${id} failed: ${e instanceof Error ? e.message : String(e)}`); return c.json({ error: 'could not assess this agent' }, 502); }
+  });
+  // Rug cover: quote for free, buy over x402 with a premium priced from the sealed probability.
+  const cover = o.paywall ? o.cover ?? null : null;
+  const coverQuote = (q: { digest?: string | null | undefined; payout?: string | null | undefined }) => cover!.quote(q.digest ?? '', parseCcd(q.payout));
+  app.get('/cover', c => (cover ? c.json(cover.report(Number(c.req.query('limit') ?? 50) || 50)) : c.json({ error: 'cover needs the paywall' }, 404)));
+  app.get('/cover/quote', c => (cover ? c.json(coverQuote({ digest: c.req.query('digest'), payout: c.req.query('payout') })) : c.json({ error: 'cover needs the paywall' }, 404)));
+  app.get('/cover/policies/:id', c => {
+    const p = cover?.get(c.req.param('id'));
+    return p ? c.json({ policy: p, hash: CoverBook.policyHash(p) }) : c.json({ error: 'no such policy' }, 404);
+  });
+  if (cover && o.paywall) {
+    // Refuse what cannot be insured before any 402 is shown, so nobody is ever asked to pay for a policy we will not write.
+    app.use('/x402/cover', async (c, next) => {
+      if (c.req.method !== 'POST') return c.json({ error: 'POST /x402/cover?digest=<verdict digest>&payout=<CCD>' }, 405);
+      const q = coverQuote({ digest: c.req.query('digest'), payout: c.req.query('payout') });
+      if (!q.insurable) return c.json(q, 409);
+      await next();
+      const paid = settledPayment(c.res.headers.get('payment-response'));
+      if (paid && c.res.status === 200) {
+        const policy = cover.issue({ digest: q.digest, payout: BigInt(q.payout), premium: BigInt(q.premium!), payer: paid.payer, paymentTx: paid.transaction });
+        if (!policy) o.log?.(`cover · settled ${paid.transaction.slice(0, 8)} but no policy was written (duplicate?)`);
+      }
+    });
+    app.use('/x402/cover', dynamicPaywall({ network: o.paywall.network, facilitatorUrl: o.paywall.facilitatorUrl, payTo: cover.payTo ?? o.paywall.payTo, route: 'POST /x402/cover', description: 'Sentinel rug cover: payout if the token is graded rugged at +24 h',
+      priceOf: q => { const r = coverQuote({ digest: q.get('digest'), payout: q.get('payout') }); return r.insurable ? r.premium : null; } }));
+    app.post('/x402/cover', c => {
+      const q = coverQuote({ digest: c.req.query('digest'), payout: c.req.query('payout') });
+      return c.json({ ...q, policy: 'issued on settlement: its id is the x402 settlement transaction (PAYMENT-RESPONSE header); GET /cover/policies/<id>' });
+    });
+  }
   if (o.paywall) {
     // Pay per verdict, not per protocol message: only MCP tools/call sentinel_verdict goes through the x402 gate.
     const gate = paywall({ ...o.paywall, routes: ['POST /mcp'], description: 'Sentinel swarm verdict (MCP tools/call sentinel_verdict)' });

@@ -47,10 +47,12 @@ export function agentCards(o: ManifestOptions): Record<SentinelAgentKey, AgentCa
     gateway: {
       ...common,
       name: 'Sentinel',
-      description: 'Accountable anti-rug oracle for Solana tokens: a swarm of seven specialist agents, an advocate and a judge returns a verdict (SAFE / CAUTION / DANGER / RUGGED) with evidence and confidence. Every verdict is signed and anchored on Concordium before the outcome, then graded at 1h, 24h and 7d on a public track record. Pay per query over x402.',
+      description: 'The grader of agents. Before you pay any agent in the Concordium Agent Registry, ask Sentinel should_i_pay: it answers from the agent\'s forecasts sealed on Concordium before the outcome and graded after it, from max-flow trust over payments between registered agents (seeded only by Verified by Concordium badge holders), and from seller traps in its payment history. Sentinel resolves other agents\' sealed claims independently. Its own anti-rug swarm for Solana tokens is graded agent #1: every verdict is anchored before the outcome and graded at 1h, 24h and 7d. Verdicts are paid per query over x402.',
       agentUri: cardUri(o.baseUrl, 'gateway'),
       skills: [
         { id: 'sentinel.verdict', name: 'Token verdict', description: 'Is this Solana token a rug? Full swarm verdict with evidence, agent findings, consensus and audit digest.', tags: ['solana', 'rug-detection', 'risk', 'x402'] },
+        { id: 'sentinel.should_i_pay', name: 'Should I pay this agent?', description: 'For any CIS-8004 agent: pay / pay_with_bond / do_not_pay, a 0-100 score with its components, spend cap and bond, from its sealed-and-graded track record, identity-seeded paid trust and seller traps. Free.', tags: ['trust', 'reputation', 'proof-of-outcome', 'cis-8004'] },
+        { id: 'sentinel.resolve', name: 'Independent resolver', description: 'Name Sentinel\'s resolver account in a sealed forecast on outcome_registry and it is resolved from the public source written into the claim (price.above/v1), with the sha256 of the data read.', tags: ['oracle', 'proof-of-outcome'] },
         { id: 'sentinel.audit', name: 'Audit lookup', description: 'Fetch a past verdict by digest or mint and its Concordium audit record.', tags: ['audit', 'eu-ai-act'] },
       ],
       erc8004: erc8004(true),

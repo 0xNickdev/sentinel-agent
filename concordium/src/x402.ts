@@ -75,6 +75,22 @@ export function paywall(o: PaywallOptions) {
   return paymentMiddleware(routes, server);
 }
 
+/**
+ * A route whose price depends on the request: rug cover, where the premium follows from the verdict's sealed
+ * probability and the payout the buyer names in the query string. `priceOf` returns microCCD, or null when the
+ * request cannot be priced (the route should refuse such requests before this middleware runs). CCD only.
+ */
+export function dynamicPaywall(o: Pick<PaywallOptions, 'network' | 'facilitatorUrl'> & { payTo: string; route: string; description: string; priceOf: (query: URLSearchParams) => string | null }) {
+  const server = new x402ResourceServer(new HTTPFacilitatorClient({ url: o.facilitatorUrl })).register(caip2(o.network), new ExactConcordiumServer());
+  const price = (ctx: { adapter: { getUrl(): string } }) => {
+    const amount = o.priceOf(new URL(ctx.adapter.getUrl()).searchParams);
+    if (!amount) throw new Error('this request cannot be priced');
+    return { amount, asset: 'CCD' };
+  };
+  const routes = { [o.route]: { accepts: [{ scheme: 'exact', network: caip2(o.network), payTo: o.payTo, price }], description: o.description, mimeType: 'application/json' } };
+  return paymentMiddleware(routes as unknown as Parameters<typeof paymentMiddleware>[0], server);
+}
+
 // ── Paying client: any agent that holds CCD on testnet ───────────────────
 /** Put the offers in `asset` first, so a gateway that prices in CCD and a PLT is paid in the one the agent holds. */
 export const preferAsset = (asset: string | null | undefined) => <R extends { asset: string }>(_v: number, reqs: R[]): R[] =>

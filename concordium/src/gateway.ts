@@ -35,6 +35,14 @@ export function gatewayApp(o: GatewayOptions): Hono {
       return c.body(readFileSync(file), 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' });
     });
   }
+  // Cards of other agents this server hosts (e.g. the reference forecaster), cards/external/<name>.json, same byte-for-byte rule.
+  app.get('/agents/external/:name/agent-card.json', c => {
+    const name = c.req.param('name');
+    if (!/^[a-z0-9-]{1,40}$/.test(name)) return c.text('bad name', 400);
+    const file = join(o.cardsDir, 'external', `${name}.json`);
+    if (!existsSync(file)) return c.text('no such card', 404);
+    return c.body(readFileSync(file), 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' });
+  });
   app.get('/healthz', c => c.json({ ok: true, paywall: Boolean(o.paywall) }));
   // Public keys: verify any Sentinel verdict offline (ML-DSA-65 over digest ‖ mint ‖ verdict ‖ score ‖ at).
   app.get('/.well-known/sentinel-keys.json', c => c.json({ attestation: { alg: ATTEST_ALG, publicKey: o.service.keys.publicKeyHex, ephemeral: o.service.keys.ephemeral, context: 'sentinel.verdict/1' } }));
@@ -101,5 +109,8 @@ export function gatewayApp(o: GatewayOptions): Hono {
   return app;
 }
 
-export const summary = (v: { mint: string; verdict: string; riskScore: number; confidence: number; at: number; attestation: { digest: string; concordiumTx: string | null }; stored?: { at: number } }) =>
-  ({ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, confidence: v.confidence, at: v.at, digest: v.attestation.digest, concordiumTx: v.attestation.concordiumTx, storedAt: v.stored?.at ?? null, outcomes: (v as { outcomes?: Array<{ horizon: number; rugged: boolean }> }).outcomes?.map(o => ({ horizon: o.horizon, rugged: o.rugged })) ?? [] });
+export const summary = (v: { mint: string; verdict: string; riskScore: number; confidence: number; at: number; attestation: { digest: string; concordiumTx: string | null }; stored?: { at: number }; probability?: { rug: number } }) =>
+  ({ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, confidence: v.confidence, at: v.at, digest: v.attestation.digest, concordiumTx: v.attestation.concordiumTx, storedAt: v.stored?.at ?? null,
+    // the forecast the track scores: the sealed P(rugged at 24 h); absent on verdicts sealed before calibration
+    probability: v.probability?.rug ?? null,
+    outcomes: (v as { outcomes?: Array<{ horizon: number; rugged: boolean; void?: boolean }> }).outcomes?.map(o => ({ horizon: o.horizon, rugged: o.rugged, ...(o.void ? { void: true } : {}) })) ?? [] });

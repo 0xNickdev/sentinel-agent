@@ -4,9 +4,9 @@ import { short, type FlowsSummary } from "@/lib/api";
 export function MoneyFlow({ flows, creator, limit = 12 }: { flows: FlowsSummary; creator?: string | null; limit?: number }) {
   if (!flows.trails.length) return null;
   return (
-    <div className="rounded-2xl border border-line-2 p-4">
+    <div className="rounded-xl border border-line-2 p-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-        <div className="display text-xs">MONEY FLOW</div>
+        <div className="label">MONEY FLOW</div>
         <div className="mono text-[11px] text-fg-3">{flows.traced} traced · <span className="text-red">{flows.toExchangeSol} SOL</span> to exchanges · {flows.toFunderSol} SOL back to funders · {flows.recycledSol} SOL recycled</div>
       </div>
       <div className="divide-y divide-line">

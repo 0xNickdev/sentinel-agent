@@ -5,7 +5,7 @@ export const STREAM = process.env.NEXT_PUBLIC_SENTINEL_API_URL ?? "http://localh
 
 export type Band = "SAFE" | "CAUTION" | "DANGER" | "RUGGED";
 
-export interface VerdictSummary { mint: string; verdict: Band; riskScore: number; confidence: number; at: number; digest: string; concordiumTx: string | null; storedAt: number | null; outcomes?: Array<{ horizon: number; rugged: boolean }> }
+export interface VerdictSummary { mint: string; verdict: Band; riskScore: number; confidence: number; at: number; digest: string; concordiumTx: string | null; storedAt: number | null; probability?: number | null; outcomes?: Array<{ horizon: number; rugged: boolean; void?: boolean }> }
 
 /** How a token turned out after a verdict, graded at a fixed horizon with published labels. */
 export interface Outcome { horizon: number; at: number; rule?: number; void?: boolean; labels: string[]; rugged: boolean; liquidityBps: number | null; priceBps: number | null; concordiumTx: string | null }
@@ -68,6 +68,8 @@ export interface Verdict {
   attestation: { digest: string; concordiumTx: string | null; agentRegistry: string | null; signature?: { alg: string; publicKey: string; signature: string } };
   timing: { totalMs: number; agentsMs: number; judgeMs: number };
   stored?: { at: number; auditSeq: number | null; auditExplorer: string | null };
+  /** the sealed forecast: P(rugged at the horizon); absent on verdicts sealed before calibration */
+  probability?: { rug: number; horizon: number } | null;
   outcomes?: Outcome[];
 }
 
@@ -122,3 +124,56 @@ export async function getJSON<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** The server-side origin for RSC fetches (same target as the rewrite). */
 export const serverApi = () => process.env.SENTINEL_API_URL ?? "http://localhost:4020";
+
+// ── Outcome registry: forecasts committed by any registered agent, revealed, resolved and scored on-chain ──
+export type ForecastStatus = "open" | "revealed" | "scored" | "forfeited";
+export interface Forecast {
+  seq: number; agentId: number; committer: string; claim: string; commitment: string; evidence: string;
+  /** 0..1, null until revealed */
+  probability: number | null;
+  resolver: string; resolvesAt: number; revealBy: number; committedAt: number;
+  outcome: boolean | null; status: ForecastStatus; brier: number | null; tx: string | null;
+}
+export interface OutcomeAgent {
+  agentId: number; name: string | null; owner: string | null;
+  committed: number; revealed: number; resolved: number; scored: number; forfeited: number;
+  brier: number | null; baseRate: number | null; skill: number | null; meanForecast: number | null;
+}
+export interface OutcomesReport {
+  contract: { index: number; subindex: number; explorer: string } | null;
+  registry: { index: number; subindex: number };
+  claimFormat: string;
+  agents: OutcomeAgent[];
+  recent: Forecast[];
+  totals: { forecasts: number; scored: number; forfeited: number; agents: number };
+}
+export interface OutcomeAgentDetail { agent: OutcomeAgent; forecasts: Forecast[] }
+
+// ── Cover: rug cover priced by the sealed probability ──
+export type PolicyStatus = "open" | "paid" | "expired" | "failed";
+export interface CoverPolicy {
+  id: string; digest: string; mint: string; verdict: Band; probability: number;
+  /** microCCD strings */
+  payout: string; premium: string;
+  payer: string; paymentTx: string; anchorTx: string | null; at: number; expiresAt: number;
+  status: PolicyStatus; payoutTx: string | null; reason: string | null;
+}
+export interface CoverReport {
+  terms: { horizonSec: number; load: number; minPremiumMicroCcd: string; maxPayoutMicroCcd: string; maxOpenMicroCcd: string; quoteWindowSec: number; maxProbability: number; statement: string };
+  pool: { account: string; explorer: string } | null;
+  book: { policies: number; open: number; paid: number; expired: number; premiums: string; expectedLoss: string; realizedLoss: string; openExposure: string; lossRatio: number | null; calibration: number | null };
+  policies: CoverPolicy[];
+}
+export interface CoverQuote { digest: string; mint: string; verdict: Band; probability: number; payout: string; premium: string; load: number; horizonSec: number; validUntil: number; insurable: boolean; reason?: string }
+
+/** microCCD string → "1.25 CCD" (trailing zeros trimmed). */
+export const ccd = (micro: string | number | null | undefined, unit = true) => {
+  if (micro == null || micro === "") return "—";
+  const n = Number(micro) / 1e6;
+  if (!Number.isFinite(n)) return "—";
+  const s = n >= 1000 ? n.toLocaleString("en-US", { maximumFractionDigits: 0 }) : n.toFixed(n >= 100 ? 1 : n >= 1 ? 2 : 4).replace(/\.?0+$/, "");
+  return unit ? `${s} CCD` : s;
+};
+export const pct = (p: number | null | undefined, digits = 0) => (p == null ? "—" : `${(p * 100).toFixed(digits)}%`);
+export const signed = (n: number | null | undefined, digits = 2) => (n == null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(digits)}`);
+export const ccdscanAccount = (a: string, network = "testnet") => `https://${network === "mainnet" ? "" : "testnet."}ccdscan.io/?dcount=1&dentity=account&daddress=${a}`;

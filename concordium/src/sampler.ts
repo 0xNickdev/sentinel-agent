@@ -20,6 +20,9 @@ import { fetchMarket, hasStake, type LaunchEvent, type MarketData } from '@senti
 import type { StoredVerdict, VerdictService } from './service.js';
 import { marketNow } from './track.js';
 
+/** About one launch in five still holds buyers' money at the draw; 30 reads, stopping at the first hit, make an empty draw rarer than one in a thousand. */
+const STAKE_TRIES = 30;
+
 export interface SamplerOptions {
   service: VerdictService;
   /** one verdict every this many minutes */
@@ -36,7 +39,7 @@ export interface SamplerOptions {
   survivorMinGapSec?: number;
   /** verdicts one token can collect in total (default 3) */
   maxVerdictsPerMint?: number;
-  /** launches read per draw while looking for one with a stake (default 8) */
+  /** launches read per draw while looking for one with a stake (default 30) */
   stakeTries?: number;
   fetchMarket?: (mint: string) => Promise<MarketData | null>;
   random?: () => number;
@@ -105,7 +108,7 @@ export class LaunchSampler {
   /** A uniformly random eligible launch that still has buyers' money in it. Launches found empty are not read again. */
   private async pickStaked(pool: LaunchEvent[], now: number, random: () => number): Promise<LaunchEvent | null> {
     const read = this.o.fetchMarket ?? (m => fetchMarket(m));
-    for (let tries = 0; tries < (this.o.stakeTries ?? 8) && pool.length; tries++) {
+    for (let tries = 0; tries < (this.o.stakeTries ?? STAKE_TRIES) && pool.length; tries++) {
       const [l] = pool.splice(Math.floor(random() * pool.length), 1);
       let m: MarketData | null;
       try { m = await read(l!.mint); } catch { continue; }
@@ -142,7 +145,7 @@ export class LaunchSampler {
     if (!pool.length) { this.o.log?.(`sample · nothing eligible (${this.seen.size} launches seen in the last ${Math.round((this.o.maxAgeSec ?? 1800) / 60)} min)`); return null; }
     this.busy = true;
     const pick = await this.pickStaked(pool, now, random);
-    if (!pick) { this.busy = false; this.o.log?.(`sample · no launch with a stake among ${Math.min(pool.length, this.o.stakeTries ?? 8)} read (${pool.length} eligible)`); return null; }
+    if (!pick) { this.busy = false; this.o.log?.(`sample · no launch with a stake among ${Math.min(pool.length, this.o.stakeTries ?? STAKE_TRIES)} read (${pool.length} eligible)`); return null; }
     this.judged.add(pick.mint);
     this.today++;
     try {

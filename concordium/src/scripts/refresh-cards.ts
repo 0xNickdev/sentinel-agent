@@ -69,7 +69,8 @@ if (metadata) {
     // `r` is the labelling rule the grades were made under: a record is only comparable with one of the same rule.
     const record = `${h?.label ?? '-'} r${track.rule ?? 1} n=${s?.n ?? 0} brier=${f(s?.brier, 4)} skill=${f(s?.skill, 2)} asOf=${asOf}`;
     reg.metadataTxs ??= {};
-    for (const [k, v] of [['trackRecord', record], ['trackRecordUrl', `${baseUrl}/track`]] as const) {
+    // trackRecordUrl answers sentinel.should-i-pay/v1 for this token, with its sentinel.trackrecord/v1 record inside.
+    for (const [k, v] of [['trackRecord', record], ['trackRecordUrl', `${baseUrl}/trust/agents/${reg.tokenId}`]] as const) {
       const u = await callRegistryTool<BuiltUpdate>('build_set_metadata', { network, token_id: reg.tokenId, key: k, value_hex: hex(v), sender: ownerAddress });
       const r = await send(u);
       reg.metadataTxs[k] = r.hash;

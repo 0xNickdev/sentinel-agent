@@ -39,8 +39,8 @@ export function LaunchFeed() {
   if (!enabled) return null;
   const judge = (m: string) => { router.push(`/?mint=${m}&n=${Date.now()}#check`); };
   return (
-    <section className="mx-auto max-w-7xl px-4 py-16">
-      <Header kicker="00" title="LIVE LAUNCHES" copy="pump.fun creates as they land on Solana, newest first. Hit Judge and the swarm reads a token that is seconds old." right={<span className="mono text-fg-3 inline-flex items-center gap-2"><span className={`dot ${live ? "animate-pulse" : "opacity-30"}`} /> {live ? "pump.fun · geyser" : "reconnecting"}</span>} />
+    <section className="mx-auto max-w-7xl px-4 sm:px-8 py-20">
+      <Header title="LIVE LAUNCHES" copy="pump.fun creates as they land on Solana, newest first. Hit Judge and the swarm reads a token that is seconds old." right={<span className="mono text-fg-3 inline-flex items-center gap-2"><span className={`dot ${live ? "animate-pulse" : "opacity-30"}`} /> {live ? "pump.fun · geyser" : "reconnecting"}</span>} />
       <ul className="mono text-sm divide-y divide-line border-y border-line">
         {rows.length === 0 && <li className="py-3 text-fg-3">waiting for the next mint…</li>}
         {rows.map(r => (

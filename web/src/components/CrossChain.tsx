@@ -29,22 +29,22 @@ export function CrossChain() {
   return (
     <section>
       <div className="flex flex-wrap items-end justify-between gap-4">
-        <div><div className="display text-sm text-red">ACROSS CHAINS</div><h2 className="display text-[clamp(28px,4vw,48px)] mt-3 leading-none">FROM A SOLANA KEY TO A PERSON</h2></div>
+        <h2 className="display uppercase text-[clamp(26px,3.6vw,44px)] leading-none">From a Solana key <span className="text-accent">to a person</span></h2>
         <p className="text-fg-2 max-w-md text-sm">Anyone on Solana can resolve Sentinel's key without trusting us: <span className="mono text-fg">owner_of_key</span> gives the verified owner, <span className="mono text-fg">agent_by_external_reference</span> gives the agent and its badge.</p>
       </div>
       <ol className="mt-6 grid gap-3 md:grid-cols-4">
         {steps.map((s, i) => (
-          <li key={s.k} className="relative rounded-2xl border border-line-2 bg-bg-1 p-5">
-            <div className="flex items-center justify-between"><span className="display text-xs text-fg-4">{String(i + 1).padStart(2, "0")} · {s.k}</span>{i < steps.length - 1 && <span className="hidden md:block text-red" aria-hidden="true">→</span>}</div>
+          <li key={s.k} className="relative rounded-xl border border-line-2 bg-bg-1 p-5">
+            <div className="flex items-center justify-between"><span className="label text-fg-4">{String(i + 1).padStart(2, "0")} · {s.k}</span>{i < steps.length - 1 && <span className="hidden md:block text-accent" aria-hidden="true">→</span>}</div>
             <div className="display-num text-xl mt-4 break-all">{s.v}</div>
             <p className="text-xs text-fg-3 mt-2">{s.d}</p>
             {s.href && <a className="mono text-[11px] text-fg-2 hover:text-fg underline decoration-line-2 mt-3 inline-block" href={s.href} target="_blank" rel="noreferrer">on-chain ↗</a>}
           </li>
         ))}
       </ol>
-      <div className="mt-4 rounded-2xl border border-line p-4 text-sm text-fg-3">
-        <span className="display text-xs text-fg-4 mr-2">REPUTATION FROM OUTCOMES</span>
-        Each agent's registry metadata carries <span className="mono text-fg">trackRecord</span>: its graded Brier score from <a className="underline decoration-line-2" href="/track">/track</a>. ERC-8004 reputation comes from feedback anyone can fake; ours comes from verdicts sealed before the outcome.
+      <div className="mt-4 rounded-xl border border-line p-4 text-sm text-fg-3">
+        <span className="label text-accent mr-2">Reputation from outcomes</span>
+        Each agent's registry metadata carries <span className="mono text-fg">trackRecord</span>: its graded Brier score from <a className="underline decoration-line-2" href="/track">/track</a>, and the <a className="underline decoration-line-2" href="/outcomes">outcome registry</a> scores any registered agent on-chain. ERC-8004 reputation comes from feedback anyone can fake; ours comes from verdicts sealed before the outcome.
       </div>
     </section>
   );
