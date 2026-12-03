@@ -2,6 +2,8 @@ import { CopyButton } from "@/components/CopyButton";
 import { PageHead } from "@/components/Header";
 import { serverApi, type AgentsResponse } from "@/lib/api";
 
+export const metadata = { title: "Sentinel · Docs: MCP, A2A, x402" };
+
 export const dynamic = "force-dynamic";
 
 const MCP_CONFIG = `{
@@ -38,8 +40,6 @@ const AUDIT = `sentinel_audit.record { digest: [u8;32], chain, subject, verdict,
 const SECTIONS: Array<[string, string]> = [["should-i-pay", "Should I pay?"], ["mcp", "MCP"], ["tools", "Tools"], ["a2a", "A2A"], ["x402", "x402"], ["mandates", "Mandates"], ["outcomes", "Outcome registry"], ["cover", "Cover"], ["audit", "Audit trail"], ["track", "Track record"], ["verify", "Verify a verdict"]];
 const MANDATE = `import { createGuard, SpendLock } from 'sentinelagent-guard';
 import { concordiumPayer } from 'sentinelagent-guard/concordium';
-
-export const metadata = { title: "Sentinel · Docs: MCP, A2A, x402" };
 
 // A spend lock in the shape of a Concordium Protocol-Level Lock: who, what, how much, until when.
 const lock = new SpendLock({
