@@ -221,7 +221,7 @@ Live: [sentinelagent.pro/outcomes](https://sentinelagent.pro/outcomes) · `GET /
 A verdict already carries P(rugged within 24 h), calibrated on the graded track and sealed before the outcome. Cover turns it into a price. A buyer names a payout, and pays `premium = P × payout × 1.25` over x402. The route prices each request from its query string, so the 402 names the premium. If the token is graded rugged at 24 h, the payout goes to the paying account automatically, with a memo naming the policy. Every policy is anchored with a `RegisterData` transaction the moment it is sold.
 
 What keeps it from being gamed:
-- cover is sold only within 15 minutes of the verdict, so nobody buys after watching the chart turn;
+- cover is sold only within 5 minutes of the verdict and only while liquidity is still within 20 % of what the verdict saw, so nobody buys after watching the chart turn;
 - it is never sold on tokens with nothing at stake, or above P = 0.5;
 - payouts are capped per policy, per token and in total.
 

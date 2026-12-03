@@ -19,7 +19,8 @@ import { join } from 'node:path';
 import type { ConcordiumGRPCNodeClient } from '@concordium/web-sdk/nodejs';
 import { AccountAddress } from '@concordium/web-sdk';
 import { HORIZONS, hasStake } from '@sentinel/engine';
-import { explorerTx, registerData, transferCcd, type Account } from './chain.js';
+import { explorerTx, registerData, transferCcd, txOutcome, type Account, type TxOutcome } from './chain.js';
+import { attempt, reconcile, type PayoutStatus } from './payout-guard.js';
 import type { Network } from './registry.js';
 import type { StoredVerdict } from './service.js';
 import { marketThen } from './track.js';
@@ -43,7 +44,7 @@ export interface CoverTerms {
 
 export const DEFAULT_COVER_TERMS: CoverTerms = {
   horizonSec: HORIZONS.d1, load: 0.25, minPremiumMicroCcd: '50000', maxPayoutMicroCcd: '10000000', maxPerMintMicroCcd: '30000000',
-  maxOpenMicroCcd: '200000000', quoteWindowSec: 900, maxProbability: 0.5,
+  maxOpenMicroCcd: '200000000', quoteWindowSec: 300, maxProbability: 0.5,
 };
 
 export interface Policy {
@@ -63,7 +64,7 @@ export interface Policy {
   at: number;
   /** when the grade that decides it is due */
   expiresAt: number;
-  status: 'open' | 'paid' | 'expired' | 'failed';
+  status: 'open' | 'paid' | 'expired' | 'failed' | PayoutStatus;
   payoutTx: string | null;
   reason: string | null;
 }
@@ -95,6 +96,7 @@ export interface CoverOptions {
   /** injected in tests */
   transfer?: (to: string, microCcd: bigint, memo: string) => Promise<{ hash: string }>;
   anchor?: (dataHex: string) => Promise<{ hash: string }>;
+  txOutcome?: (hash: string) => Promise<TxOutcome>;
 }
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -127,7 +129,7 @@ export class CoverBook {
   constructor(private readonly o: CoverOptions) {
     this.terms = { ...DEFAULT_COVER_TERMS, ...o.terms };
     this.file = o.dataDir ? join(o.dataDir, 'cover.jsonl') : null;
-    if (this.file && existsSync(this.file)) for (const line of readFileSync(this.file, 'utf8').split('\n')) if (line.trim()) { const p = JSON.parse(line) as Policy; this.policies.set(p.id, p); }
+    if (this.file && existsSync(this.file)) for (const line of readFileSync(this.file, 'utf8').split('\n')) if (line.trim()) { try { const p = JSON.parse(line) as Policy; this.policies.set(p.id, p); } catch { o.log?.('cover · skipped an unreadable line (a write cut short?)'); } }
   }
 
   private now() { return this.o.now?.() ?? Math.floor(Date.now() / 1000); }
@@ -138,9 +140,28 @@ export class CoverBook {
     appendFileSync(this.file, JSON.stringify(p) + '\n');
   }
 
+  /** payouts promised to payments that are being settled right now: counted against the caps until issued or dropped */
+  private readonly reserved = new Map<string, { mint: string; payout: bigint; payer: string | null; until: number }>();
+
   private openOn(mint?: string) {
-    return [...this.policies.values()].filter(p => p.status === 'open' && (!mint || p.mint === mint)).reduce((s, p) => s + BigInt(p.payout), 0n);
+    const t = this.now();
+    for (const [k, r] of this.reserved) if (r.until < t) this.reserved.delete(k);
+    const open = [...this.policies.values()].filter(p => (p.status === 'open' || p.status === 'failed' || p.status === 'unconfirmed' || p.status === 'sending' || p.status === 'held') && (!mint || p.mint === mint)).reduce((s, p) => s + BigInt(p.payout), 0n);
+    return open + [...this.reserved.values()].filter(r => !mint || r.mint === mint).reduce((s, r) => s + r.payout, 0n);
   }
+
+  /**
+   * Hold the cap room for a payment about to settle, so concurrent buyers cannot each see an empty pool. Returns
+   * the quote re-checked with the room held (and the payer, when known, checked for cover it already holds).
+   */
+  reserve(key: string, digest: string, payout: bigint | null, payer: string | null): Quote {
+    const q = this.quote(digest, payout, payer);
+    if (!q.insurable || !q.mint) return q;
+    if (payer && [...this.reserved.values()].some(r => r.mint === q.mint && r.payer === payer)) return { ...q, insurable: false, premium: null, reason: 'this account is already buying cover on this token' };
+    this.reserved.set(key, { mint: q.mint, payout: BigInt(q.payout), payer, until: this.now() + 300 });
+    return q;
+  }
+  release(key: string): void { this.reserved.delete(key); }
 
   /** The price of covering `payout` microCCD on the token a verdict was about, or why it cannot be covered. */
   quote(digest: string, payout: bigint | null, payer?: string | null): Quote {
@@ -201,20 +222,31 @@ export class CoverBook {
     const made: Policy[] = [];
     try {
       for (const p of [...this.policies.values()]) {
-        if (p.status !== 'open' && p.status !== 'failed') continue;
+        if (p.status !== 'open' && p.status !== 'failed' && p.status !== 'unconfirmed' && p.status !== 'sending' && p.status !== 'held') continue;
         const g = this.o.lookup(p.digest)?.outcomes?.find(x => x.horizon === this.terms.horizonSec);
         if (!g) continue;
         if (!g.rugged) { const c = { ...p, status: 'expired' as const, reason: `alive at +${this.terms.horizonSec / 3600} h` }; this.save(c); made.push(c); continue; }
         if (!this.o.transfer && !(this.o.pool && this.o.client)) { if (p.status !== 'failed') { const c = { ...p, status: 'failed' as const, reason: 'no payout pool configured' }; this.save(c); made.push(c); } continue; }
-        try {
-          const memo = `sentinel cover ${p.id.slice(0, 16)} ${p.digest}`;
-          const tx = this.o.transfer ? await this.o.transfer(p.payer, BigInt(p.payout), memo) : await transferCcd(this.o.client!, this.o.network, this.o.pool!, p.payer, BigInt(p.payout), memo);
-          const c = { ...p, status: 'paid' as const, payoutTx: tx.hash, reason: `rugged by +${this.terms.horizonSec / 3600} h: ${g.labels.join(', ') || 'rug'}` };
+        // Never pay twice: an unconfirmed payout is looked up on chain, one cut off mid-send is held (payout-guard.ts).
+        const check = this.o.txOutcome ?? (this.o.client ? (h: string) => txOutcome(this.o.client!, h) : null);
+        const rec = await reconcile(p.status === 'open' ? null : { status: p.status, tx: p.payoutTx, at: p.at }, check, this.now()).catch(() => ({ next: 'wait' as const }));
+        if (rec.next === 'wait') continue;
+        if (rec.next === 'hold') { if (p.status !== 'held') { const c = { ...p, status: 'held' as const, at: this.now(), reason: 'the process stopped while this payout was being sent; held until someone checks the pool on chain' }; this.save(c); made.push(c); } continue; }
+        const why = `rugged by +${this.terms.horizonSec / 3600} h: ${g.labels.join(', ') || 'rug'}`;
+        if (rec.next === 'done') { const c = { ...p, status: 'paid' as const, reason: why }; this.save(c); made.push(c); continue; }
+        const memo = `sentinel cover ${p.id.slice(0, 16)} ${p.digest}`;
+        this.save({ ...p, status: 'sending', at: this.now(), reason: why });
+        const sent = await attempt(() => this.o.transfer ? this.o.transfer(p.payer, BigInt(p.payout), memo) : transferCcd(this.o.client!, this.o.network, this.o.pool!, p.payer, BigInt(p.payout), memo));
+        if (sent.ok) {
+          const c = { ...p, status: 'paid' as const, payoutTx: sent.hash, reason: why };
           this.save(c); made.push(c);
-          this.o.log?.(`cover · paid ${Number(p.payout) / 1e6} CCD to ${p.payer.slice(0, 8)}… · ${explorerTx(this.o.network, tx.hash)}`);
-        } catch (e) {
-          const reason = `payout failed, retried next tick: ${e instanceof Error ? e.message : String(e)}`;
-          if (p.reason !== reason) { const c = { ...p, status: 'failed' as const, reason }; this.save(c); made.push(c); }
+          this.o.log?.(`cover · paid ${Number(p.payout) / 1e6} CCD to ${p.payer.slice(0, 8)}… · ${explorerTx(this.o.network, sent.hash)}`);
+        } else if (sent.unconfirmed) {
+          const c = { ...p, status: 'unconfirmed' as const, payoutTx: sent.unconfirmed, at: this.now(), reason: `${why} · sent, finalization not seen yet; checked on chain before any resend` };
+          this.save(c); made.push(c);
+        } else {
+          const reason = `payout failed, retried next tick: ${sent.error}`;
+          const c = { ...p, status: 'failed' as const, reason }; this.save(c); if (p.reason !== reason) made.push(c);
         }
       }
     } finally { this.running = false; }

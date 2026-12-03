@@ -57,3 +57,45 @@ describe('edge hardening', () => {
     expect(bad).toContain('event: error');
   });
 });
+
+describe('abuse paths found in review', () => {
+  const mk = (perHour = 20) => {
+    const service = new VerdictService({ rpcUrl: 'http://127.0.0.1:1', freeRunsPerHour: perHour, llm: fakeLLM({ holders: 90, snipers: 90, funding: 90, creator: 90, contract: 90, market: 90, flows: 90 }, { verdict: 'DANGER', riskScore: 90 }) });
+    const rug = rugToken(); service.seed(rug);
+    return { service, mint: rug.mint, app: sentinelApp({ service, cardsDir: mkdtempSync(join(tmpdir(), 'c-')), network: 'testnet', baseUrl: 'https://sentinel.example', rateLimitPerMinute: 0 }) };
+  };
+
+  it('keys the rate limit on the address our proxy saw, not on what the client wrote', async () => {
+    const { clientKey } = await import('../src/hardening.js');
+    const app = new Hono().get('/k', c => c.text(clientKey(c)));
+    const k = await (await app.request('/k', { headers: { 'x-forwarded-for': 'spoofed-1, 203.0.113.7' } })).text();
+    expect(k).toBe('203.0.113.7');
+  });
+
+  it('refuses JSON-RPC batches on /mcp when a paywall is on', async () => {
+    const service = new VerdictService({ rpcUrl: 'http://127.0.0.1:1', llm: fakeLLM({}, { verdict: 'SAFE', riskScore: 10 }) });
+    const app = sentinelApp({ service, cardsDir: mkdtempSync(join(tmpdir(), 'c-')), network: 'testnet', baseUrl: 'https://s.example', rateLimitPerMinute: 0,
+      paywall: { network: 'testnet', facilitatorUrl: 'http://127.0.0.1:1', payTo: '4Q6F8vgX8ESuH5B6kY47oZYssBFRea37ad4wE9Drx71HexJdvL', priceMicroCcd: '1000000', routes: ['POST /x402/verdict'] } });
+    const r = await app.request('/mcp', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify([{ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'sentinel_verdict', arguments: { mint: 'x' } } }]) });
+    expect(r.status).toBe(400);
+  });
+
+  it('serves the free stream from cache and stops new runs past the free budget', async () => {
+    const { service, mint } = mk(0);
+    await expect(service.freeVerdict(mint)).rejects.toThrow(/free swarm budget/);
+    const paid = await service.verdict(mint);
+    expect((await service.freeVerdict(mint)).attestation.digest).toBe(paid.attestation.digest);
+  });
+
+  it('runs one paid call per payment at a time', async () => {
+    const { onePaymentAtATime } = await import('../src/hardening.js');
+    let release!: () => void;
+    const gate = new Promise<void>(r => { release = r; });
+    const app = new Hono().use(onePaymentAtATime(() => null)).post('/p', async c => { await gate; return c.text('ok'); });
+    const h = { 'payment-signature': 'abc' };
+    const first = app.request('/p', { method: 'POST', headers: h });
+    expect((await app.request('/p', { method: 'POST', headers: h })).status).toBe(409);
+    release();
+    expect((await first).status).toBe(200);
+  });
+});

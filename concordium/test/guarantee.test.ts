@@ -94,3 +94,34 @@ describe('GuaranteeBook', () => {
     expect(acceptedPayment(null)).toBeNull();
   });
 });
+
+describe('a refund whose finalization was not seen', () => {
+  it('is checked on chain, never sent twice', async () => {
+    const { SubmittedTxError } = await import('../src/chain.js');
+    const { lookup, grade } = verdicts();
+    const transfer = vi.fn().mockRejectedValueOnce(new SubmittedTxError(TX(5), 'timeout')).mockResolvedValue({ hash: TX(6) });
+    let fate: 'pending' | 'success' = 'pending';
+    const book = new GuaranteeBook({ network: 'testnet', pool: null, client: null, lookup, transfer, txOutcome: async () => fate });
+    book.record({ digest: D1, payer: PAYER, paymentTx: TX(1), amount: '500000', asset: 'CCD' });
+    grade(D1, true);
+    expect((await book.tick())[0]).toMatchObject({ status: 'unconfirmed', refundTx: TX(5) });
+    expect(await book.tick()).toEqual([]); // still pending: wait
+    fate = 'success';
+    expect((await book.tick())[0]).toMatchObject({ status: 'refunded', refundTx: TX(5) });
+    expect(transfer).toHaveBeenCalledTimes(1);
+  });
+  it('is held, not resent, when the process died mid-send', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'guarantee-'));
+    const { lookup, grade } = verdicts();
+    const never = vi.fn(() => new Promise<{ hash: string }>(() => {}));
+    const book = new GuaranteeBook({ network: 'testnet', pool: null, client: null, lookup, transfer: never, dataDir });
+    book.record({ digest: D1, payer: PAYER, paymentTx: TX(1), amount: '500000', asset: 'CCD' });
+    grade(D1, true);
+    void book.tick(); // hangs inside the transfer, like a crash would leave it
+    await new Promise(r => setTimeout(r, 10));
+    const transfer = vi.fn(async () => ({ hash: TX(9) }));
+    const after = new GuaranteeBook({ network: 'testnet', pool: null, client: null, lookup, transfer, dataDir });
+    expect((await after.tick())[0]).toMatchObject({ status: 'held' });
+    expect(transfer).not.toHaveBeenCalled();
+  });
+});

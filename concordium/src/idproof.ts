@@ -95,7 +95,14 @@ export interface CreatorProofRecord extends CreatorProof {
 
 interface Pending { wallet: string; request: VerificationRequestV1.Type; expires: number }
 
+/** A request refused by the limits: the client is told why (HTTP 429), nothing was anchored. */
+export class IdRequestLimit extends Error {}
+
 export interface CreatorProofsOptions {
+  /** open verification requests at once (default 100) */
+  maxPending?: number;
+  /** anchoring transactions per hour (default 40) */
+  maxPerHour?: number;
   grpc: ConcordiumGRPCNodeClient;
   network: Network;
   /** pays the two anchor fees (RegisterData); the creator pays nothing */
@@ -114,6 +121,7 @@ export interface CreatorProofsOptions {
 export class CreatorProofs {
   private readonly byWallet = new Map<string, CreatorProofRecord>();
   private readonly pending = new Map<string, Pending>();
+  private anchoredAt: number[] = [];
   private readonly file: string | null;
   private readonly varFile: string | null;
   private chain: Promise<unknown> = Promise.resolve();
@@ -125,7 +133,7 @@ export class CreatorProofs {
     this.varFile = o.dataDir ? join(o.dataDir, 'audit-records.jsonl') : null;
     if (o.dataDir) {
       mkdirSync(o.dataDir, { recursive: true });
-      if (this.file && existsSync(this.file)) for (const line of readFileSync(this.file, 'utf8').split('\n')) if (line.trim()) { const r = JSON.parse(line) as CreatorProofRecord; this.byWallet.set(r.wallet, r); }
+      if (this.file && existsSync(this.file)) for (const line of readFileSync(this.file, 'utf8').split('\n')) if (line.trim()) { try { const r = JSON.parse(line) as CreatorProofRecord; this.byWallet.set(r.wallet, r); } catch { this.o.log?.('idproof · skipped an unreadable line (a write cut short?)'); } }
     }
   }
 
@@ -156,12 +164,19 @@ export class CreatorProofs {
     const claims = (connectionId ? builder.addIdentityClaims(issuers, b => b.addMinimumAge(18)) : builder.addAccountOrIdentityClaims(issuers, b => b.addMinimumAge(18))).getClaims();
     // The Concordium ID App matches a request to its WalletConnect session by ConnectionID = the session topic.
     if (connectionId !== undefined && !/^[0-9a-f]{64}$/i.test(connectionId)) throw new Error('connectionId must be a WalletConnect session topic');
+    // Each request is an anchoring transaction paid by Sentinel: bounded per wallet, in total, and per hour,
+    // so nobody can spend the verifier's CCD by asking for requests in a loop.
+    const now = Date.now();
+    for (const [k, p] of this.pending) if (p.expires < now) this.pending.delete(k);
+    this.anchoredAt = this.anchoredAt.filter(t => now - t < 3600_000);
+    if ([...this.pending.values()].filter(p => p.wallet === wallet).length >= 3) throw new IdRequestLimit('this wallet already has open requests: finish one or wait 15 minutes');
+    if (this.pending.size >= (this.o.maxPending ?? 100) || this.anchoredAt.length >= (this.o.maxPerHour ?? 40)) throw new IdRequestLimit('too many verification requests right now: try again in a few minutes');
+    this.anchoredAt.push(now);
     const context = VerificationRequestV1.createSimpleContext(new Uint8Array(randomBytes(32)), connectionId ?? randomUUID(), this.o.resourceId, `sentinel:creator:${wallet}`);
     const request = await this.serial(async () => VerificationRequestV1.createAndAnchor(this.o.grpc, await this.anchorMeta(), context, claims, { app: 'sentinel', purpose: 'creator-proof' }));
     const requestTx = TransactionHash.toHexString(request.transactionRef);
     const expiresAt = Date.now() + (this.o.ttlMs ?? 15 * 60_000);
     this.pending.set(requestTx, { wallet, request, expires: expiresAt });
-    for (const [k, p] of this.pending) if (p.expires < Date.now()) this.pending.delete(k);
     this.o.log?.(`idproof · request ${requestTx.slice(0, 12)}… for ${wallet.slice(0, 6)}…`);
     return { request: request.toJSON(), requestTx, requestExplorer: explorerTx(this.o.network, requestTx), message: challengeMessage(wallet, requestTx), expiresAt };
   }

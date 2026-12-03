@@ -166,12 +166,22 @@ describe('CoverBook', () => {
     // never under the minimum premium
     expect(premiumFor(1_000_000n, 0.001, DEFAULT_COVER_TERMS)).toBe(50_000n);
     const { book, tick } = setup(0.1);
-    expect(book.quote(D, 5_000_000n)).toMatchObject({ insurable: true, premium: '625000', probability: 0.1, validUntil: T0 + 900 });
+    expect(book.quote(D, 5_000_000n)).toMatchObject({ insurable: true, premium: '625000', probability: 0.1, validUntil: T0 + 300 });
     expect(book.quote(D, 50_000_000n)).toMatchObject({ insurable: false });
     expect(book.quote('x', 1n).reason).toMatch(/64 hex/);
-    tick(901);
-    expect(book.quote(D, 5_000_000n).reason).toMatch(/within 15 min/);
+    tick(301);
+    expect(book.quote(D, 5_000_000n).reason).toMatch(/within 5 min/);
     expect(setup(0.6).book.quote(D, 1_000_000n).reason).toMatch(/not insurable/);
+  });
+
+  it('holds cap room for payments being settled, so concurrent buyers cannot overfill a token', () => {
+    const { book } = setup(0.1);
+    // per-mint cap 30 CCD, per policy 10: three reservations fill it, the fourth is refused
+    for (const k of ['a', 'b', 'c']) expect(book.reserve(k, D, 10_000_000n, null).insurable).toBe(true);
+    expect(book.reserve('d', D, 10_000_000n, null).reason).toMatch(/full/);
+    book.release('a');
+    expect(book.reserve('e', D, 10_000_000n, PAYER).insurable).toBe(true);
+    expect(book.reserve('f', D, 1_000_000n, PAYER).insurable).toBe(false);
   });
 
   it('pays the payout when the token rugs, expires when it lives, and keeps an honest book', async () => {

@@ -13,6 +13,8 @@ import { learnedCalibration, learnedWeights } from './track.js';
 
 export interface VerdictServiceOptions {
   rpcUrl: string;
+  /** new swarm runs per hour on the unpaid doors (site stream, A2A); default 20 */
+  freeRunsPerHour?: number;
   /** a second RPC tried when the first refuses (401/403/429): keeps verdicts flowing when a provider key runs out */
   fallbackRpcUrl?: string | null;
   /** pause before the primary RPC is tried again when the fallback fails too (rate limits clear in seconds); default 20 s */
@@ -65,6 +67,8 @@ const SNAPSHOT_TTL_S = 600;
 const MINT_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 export const isMint = (s: string) => MINT_RE.test(s);
 
+export class FreeBudgetError extends Error {}
+
 export class VerdictService {
   private readonly snapshots = new Map<string, TokenSnapshot>();
   private readonly seeded = new Set<string>();
@@ -91,9 +95,9 @@ export class VerdictService {
     this.outcomesFile = o.dataDir ? join(o.dataDir, 'outcomes.jsonl') : null;
     if (o.dataDir) {
       mkdirSync(o.dataDir, { recursive: true });
-      if (this.file && existsSync(this.file)) for (const line of readFileSync(this.file, 'utf8').split('\n')) if (line.trim()) this.remember(JSON.parse(line) as StoredVerdict, false);
+      if (this.file && existsSync(this.file)) for (const line of readFileSync(this.file, 'utf8').split('\n')) if (line.trim()) { try { this.remember(JSON.parse(line) as StoredVerdict, false); } catch { o.log?.('verdicts · skipped an unreadable line (a write cut short?)'); } }
       // Grades live in their own append-only log: a verdict is sealed when written and never rewritten.
-      if (this.outcomesFile && existsSync(this.outcomesFile)) for (const line of readFileSync(this.outcomesFile, 'utf8').split('\n')) if (line.trim()) { const g = JSON.parse(line) as { digest: string; outcome: StoredOutcome }; this.attachOutcome(g.digest, g.outcome, false); }
+      if (this.outcomesFile && existsSync(this.outcomesFile)) for (const line of readFileSync(this.outcomesFile, 'utf8').split('\n')) if (line.trim()) { try { const g = JSON.parse(line) as { digest: string; outcome: StoredOutcome }; this.attachOutcome(g.digest, g.outcome, false); } catch { o.log?.('outcomes · skipped an unreadable line (a write cut short?)'); } }
     }
     this.launchFeedEnabled = Boolean(o.launchFeed);
     if (o.launchFeed) {
@@ -182,6 +186,33 @@ export class VerdictService {
     }
     this.snapshots.set(mint, s);
     return s;
+  }
+
+  private freeRunsAt: number[] = [];
+  private freeInFlight = 0;
+  private readonly freeByMint = new Map<string, Promise<StoredVerdict>>();
+
+  /**
+   * The unpaid door (the site's live stream, A2A): a verdict under 5 minutes old is served as is, `fresh` is
+   * never honoured, the same mint runs once however many ask, and new swarm runs draw on a shared budget
+   * (SENTINEL_FREE_RUNS_PER_HOUR, default 20; at most 2 at a time). Past the budget only the paid door runs.
+   */
+  async freeVerdict(mint: string, onEvent?: (ev: SwarmEvent) => void): Promise<StoredVerdict> {
+    if (!isMint(mint)) throw new Error(`not a Solana mint: ${mint}`);
+    const prev = this.byMint.get(mint);
+    if (prev && Date.now() / 1000 - prev.stored.at < 300) { onEvent?.({ type: 'verdict', verdict: prev }); return prev; }
+    const running = this.freeByMint.get(mint);
+    if (running) return running;
+    const perHour = this.o.freeRunsPerHour ?? 20;
+    const now = Date.now();
+    this.freeRunsAt = this.freeRunsAt.filter(t => now - t < 3600_000);
+    if (this.freeRunsAt.length >= perHour || this.freeInFlight >= 2) {
+      throw new FreeBudgetError('the free swarm budget is used up for now; a cached verdict is served when one exists, or pay for a fresh one at POST /x402/verdict');
+    }
+    this.freeRunsAt.push(now); this.freeInFlight++;
+    const p = this.verdict(mint, onEvent).finally(() => { this.freeInFlight--; this.freeByMint.delete(mint); });
+    this.freeByMint.set(mint, p);
+    return p;
   }
 
   /** Run the swarm. `onEvent` receives the live stream; the result is stored and, when configured, anchored on Concordium. */

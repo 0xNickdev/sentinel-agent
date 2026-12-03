@@ -12,7 +12,8 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ConcordiumGRPCNodeClient } from '@concordium/web-sdk/nodejs';
 import { AccountAddress } from '@concordium/web-sdk';
-import { explorerTx, transferCcd, transferPlt, type Account } from './chain.js';
+import { explorerTx, transferCcd, transferPlt, txOutcome, type Account, type TxOutcome } from './chain.js';
+import { attempt, reconcile, type PayoutStatus } from './payout-guard.js';
 import type { Network } from './registry.js';
 import type { StoredVerdict } from './service.js';
 
@@ -37,7 +38,7 @@ export interface Receipt {
   asset: string;
   at: number;
 }
-export interface Closure { digest: string; paymentTx: string; status: 'refunded' | 'kept' | 'failed'; refundTx: string | null; amount: string; at: number; reason: string }
+export interface Closure { digest: string; paymentTx: string; status: 'refunded' | 'kept' | 'failed' | PayoutStatus; refundTx: string | null; amount: string; at: number; reason: string }
 
 export interface GuaranteeOptions {
   network: Network;
@@ -51,6 +52,8 @@ export interface GuaranteeOptions {
   now?: () => number;
   /** injected in tests */
   transfer?: (to: string, amount: bigint, memo: string, asset: string) => Promise<{ hash: string }>;
+  /** injected in tests: the fate of a submitted transaction */
+  txOutcome?: (hash: string) => Promise<TxOutcome>;
 }
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -70,7 +73,8 @@ export class GuaranteeBook {
     if (this.file && existsSync(this.file)) {
       for (const line of readFileSync(this.file, 'utf8').split('\n')) {
         if (!line.trim()) continue;
-        const e = JSON.parse(line) as { receipt?: Receipt; closure?: Closure };
+        let e: { receipt?: Receipt; closure?: Closure };
+        try { e = JSON.parse(line) as typeof e; } catch { o.log?.('guarantee · skipped an unreadable line (a write cut short?)'); continue; }
         if (e.receipt) this.receipts.set(e.receipt.paymentTx, e.receipt);
         if (e.closure) this.closures.set(e.closure.paymentTx, e.closure);
       }
@@ -106,7 +110,15 @@ export class GuaranteeBook {
     try {
       for (const r of this.receipts.values()) {
         const prev = this.closures.get(r.paymentTx);
-        if (prev && prev.status !== 'failed') continue;
+        if (prev && (prev.status === 'refunded' || prev.status === 'kept')) continue;
+        const check = this.o.txOutcome ?? (this.o.client ? (h: string) => txOutcome(this.o.client!, h) : null);
+        const rec = await reconcile(prev ? { status: prev.status, tx: prev.refundTx, at: prev.at } : null, check, this.now()).catch(() => ({ next: 'wait' as const }));
+        if (rec.next === 'wait') continue;
+        if (rec.next === 'hold') {
+          if (prev && prev.status !== 'held') this.close({ ...prev, status: 'held', at: this.now(), reason: 'the process stopped while this refund was being sent; held until someone checks the pool on chain' }, made);
+          continue;
+        }
+        if (rec.next === 'done' && prev) { this.close({ ...prev, status: 'refunded', at: this.now(), reason: `${prev.reason} · finalized` }, made); continue; }
         const v = this.o.lookup(r.digest);
         const outcome = v?.outcomes?.find(x => x.horizon === this.terms.horizon);
         if (!v || !outcome) continue;
@@ -121,16 +133,17 @@ export class GuaranteeBook {
         if (!this.o.transfer && !(this.o.pool && this.o.client)) { this.close({ ...base, status: 'failed', refundTx: null, amount: amount.toString(), reason: 'no refund pool configured' }, made); continue; }
         // Memo names the verdict, so anyone can match a refund on the explorer to the call it answers.
         const memo = `sentinel refund ${r.digest}`;
-        try {
-          // Refunded in the asset that was paid: CCD, or the PLT (EUDemo) the payer used. A PLT with an allow list
-          // needs the pool on it, which it is when it took the payment.
-          const tx = this.o.transfer ? await this.o.transfer(r.payer, amount, memo, r.asset)
-            : r.asset === 'CCD' ? await transferCcd(this.o.client!, this.o.network, this.o.pool!, r.payer, amount, memo)
-            : await transferPlt(this.o.client!, this.o.network, this.o.pool!, r.asset, r.payer, amount, memo);
-          this.close({ ...base, status: 'refunded', refundTx: tx.hash, amount: amount.toString(), reason: `SAFE, rugged by +${this.terms.horizon}s: ${outcome.labels.join(', ') || 'rug'}` }, made);
-        } catch (e) {
-          this.close({ ...base, status: 'failed', refundTx: null, amount: amount.toString(), reason: `refund failed, retried next tick: ${e instanceof Error ? e.message : String(e)}` }, made);
-        }
+        const why = `SAFE, rugged by +${this.terms.horizon}s: ${outcome.labels.join(', ') || 'rug'}`;
+        // Written before the transfer: if the process dies mid-send, the refund is held, never sent twice.
+        this.close({ ...base, status: 'sending', refundTx: null, amount: amount.toString(), reason: why }, []);
+        // Refunded in the asset that was paid: CCD, or the PLT (EUDemo) the payer used. A PLT with an allow list
+        // needs the pool on it, which it is when it took the payment.
+        const sent = await attempt(() => this.o.transfer ? this.o.transfer(r.payer, amount, memo, r.asset)
+          : r.asset === 'CCD' ? transferCcd(this.o.client!, this.o.network, this.o.pool!, r.payer, amount, memo)
+          : transferPlt(this.o.client!, this.o.network, this.o.pool!, r.asset, r.payer, amount, memo));
+        if (sent.ok) this.close({ ...base, status: 'refunded', refundTx: sent.hash, amount: amount.toString(), reason: why }, made);
+        else if (sent.unconfirmed) this.close({ ...base, status: 'unconfirmed', refundTx: sent.unconfirmed, amount: amount.toString(), reason: `${why} · sent, finalization not seen yet; checked on chain before any resend` }, made);
+        else this.close({ ...base, status: 'failed', refundTx: null, amount: amount.toString(), reason: `refund failed, retried next tick: ${sent.error}` }, made);
       }
     } finally { this.running = false; }
     return made;
@@ -158,7 +171,7 @@ export class GuaranteeBook {
       counts: {
         paid: rows.length,
         covered: rows.filter(r => this.terms.bands.includes(r.verdict)).length,
-        open: rows.filter(r => !this.closures.has(r.paymentTx) || this.closures.get(r.paymentTx)!.status === 'failed').length,
+        open: rows.filter(r => { const s = this.closures.get(r.paymentTx)?.status; return s !== 'refunded' && s !== 'kept'; }).length,
         kept: closed.filter(c => c.status === 'kept').length,
         refunded: refunded.length,
         // CCD in microCCD, kept as before; a PLT refund is counted per asset next to it, never added to CCD.
@@ -212,6 +225,20 @@ export function acceptedPayment(header: string | null | undefined): { asset: str
     const a = p.accepted, amount = a?.amount ?? a?.maxAmountRequired;
     return a?.asset && amount && /^\d+$/.test(amount) ? { asset: a.asset, amount, payTo: a.payTo ?? null } : null;
   } catch { return null; }
+}
+
+/** The account that signed an x402 payment (the transaction header's sender), read before it settles; null if absent. */
+export function paymentSender(header: string | null | undefined): string | null {
+  if (!header) return null;
+  let found: string | null = null;
+  const walk = (o: unknown, depth: number): void => {
+    if (found || depth > 6 || !o || typeof o !== 'object') return;
+    const h = (o as { header?: { sender?: unknown } }).header;
+    if (h && typeof h.sender === 'string' && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(h.sender)) { found = h.sender; return; }
+    for (const v of Object.values(o)) walk(v, depth + 1);
+  };
+  try { walk(JSON.parse(Buffer.from(header, 'base64').toString('utf8')), 0); } catch { return null; }
+  return found;
 }
 
 export function settledPayment(header: string | null | undefined): { payer: string; transaction: string } | null {

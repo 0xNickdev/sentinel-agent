@@ -1,14 +1,15 @@
 // The whole Sentinel surface in one Hono app: cards + x402 (gateway), MCP, A2A.
 // The MCP endpoint is paywalled only for `tools/call sentinel_verdict`, so
 // discovery (initialize, tools/list, sentinel_agents, badge checks) stays free.
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono, type MiddlewareHandler } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
-import { acceptedPayment, dynamicPaywall, gatewayApp, parseCcd, paywall, settledPayment, CoverBook, type CreatorProofs, type GuaranteeBook, type OutcomeLedger, type PaywallOptions, type TrustService, type VerdictService, type Network } from '@sentinel/concordium';
-import { rateLimit } from './hardening.js';
+import { acceptedPayment, dynamicPaywall, IdRequestLimit, marketThen, paymentSender, publicError, gatewayApp, parseCcd, paywall, settledPayment, CoverBook, type CreatorProofs, type GuaranteeBook, type OutcomeLedger, type PaywallOptions, type TrustService, type VerdictService, type Network } from '@sentinel/concordium';
+import { onePaymentAtATime, rateLimit } from './hardening.js';
 import { badgeExtension, mountA2A } from './a2a.js';
 import { ACCOUNT_RE, agentDirectory, mountMcp, verdictView, type McpOptions } from './mcp-server.js';
 import { IdempotencyStore, llmsTxt, paidCallGuard } from './onboarding.js';
@@ -56,6 +57,8 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
   if (o.rateLimitPerMinute !== 0) app.use(rateLimit({ perMinute: o.rateLimitPerMinute ?? 60, skip: c => c.req.method === 'GET' && (c.req.path.startsWith('/.well-known/') || c.req.path === '/healthz') }));
   // Paid doors: idempotent retries and a caller-set price ceiling, checked before the x402 gate so neither ever charges.
   const guard = paidCallGuard({ service: o.service, store: new IdempotencyStore(), priceMicroCcd: o.paywall?.priceMicroCcd ?? null, view: v => verdictView(v, mcpOpts) });
+  const oneRun = onePaymentAtATime(paymentSender);
+  for (const p of ['/mcp', '/x402/verdict', '/x402/cover']) app.use(p, oneRun);
   app.use('/mcp', guard);
   app.use('/x402/verdict', guard);
   const llms = llmsTxt({ baseUrl: o.baseUrl, siteUrl: o.siteUrl ?? 'https://sentinelagent.pro', network: o.network, priceMicroCcd: o.paywall?.priceMicroCcd ?? null, payTo: o.paywall?.payTo ?? null, resolver: process.env.CONCORDIUM_SUBMITTER_ADDRESS ?? null });
@@ -81,7 +84,7 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
     app.use('/mcp', recordPaid);
     app.use('/x402/verdict', recordPaid);
   }
-  app.get('/guarantee', c => (book ? c.json(book.report(Number(c.req.query('limit') ?? 50))) : c.json({ error: 'the guarantee needs the paywall' }, 404)));
+  app.get('/guarantee', c => (book ? c.json(book.report(Math.min(100, Number(c.req.query('limit') ?? 50) || 50))) : c.json({ error: 'the guarantee needs the paywall' }, 404)));
   app.get('/guarantee/:digest', c => {
     if (!book) return c.json({ error: 'the guarantee needs the paywall' }, 404);
     const d = c.req.param('digest');
@@ -126,7 +129,7 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
   // Rug cover: quote for free, buy over x402 with a premium priced from the sealed probability.
   const cover = o.paywall ? o.cover ?? null : null;
   const coverQuote = (q: { digest?: string | null | undefined; payout?: string | null | undefined }) => cover!.quote(q.digest ?? '', parseCcd(q.payout));
-  app.get('/cover', c => (cover ? c.json(cover.report(Number(c.req.query('limit') ?? 50) || 50)) : c.json({ error: 'cover needs the paywall' }, 404)));
+  app.get('/cover', c => (cover ? c.json(cover.report(Math.min(100, Number(c.req.query('limit') ?? 50) || 50))) : c.json({ error: 'cover needs the paywall' }, 404)));
   app.get('/cover/quote', c => (cover ? c.json(coverQuote({ digest: c.req.query('digest'), payout: c.req.query('payout') })) : c.json({ error: 'cover needs the paywall' }, 404)));
   app.get('/cover/policies/:id', c => {
     const p = cover?.get(c.req.param('id'));
@@ -136,9 +139,31 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
     // Refuse what cannot be insured before any 402 is shown, so nobody is ever asked to pay for a policy we will not write.
     app.use('/x402/cover', async (c, next) => {
       if (c.req.method !== 'POST') return c.json({ error: 'POST /x402/cover?digest=<verdict digest>&payout=<CCD>' }, 405);
-      const q = coverQuote({ digest: c.req.query('digest'), payout: c.req.query('payout') });
+      const sig = c.req.header('payment-signature');
+      if (!sig) {
+        // No payment yet: answer with the 402 price, or why it cannot be insured.
+        const q = coverQuote({ digest: c.req.query('digest'), payout: c.req.query('payout') });
+        return q.insurable ? next() : c.json(q, 409);
+      }
+      // A payment is about to settle: hold its cap room (concurrent buyers cannot each see an empty pool),
+      // refuse a payer who already holds cover on the token, and refuse if the market has moved since the verdict.
+      const key = createHash('sha256').update(sig).digest('hex');
+      const q = cover.reserve(key, c.req.query('digest') ?? '', parseCcd(c.req.query('payout')), paymentSender(sig));
       if (!q.insurable) return c.json(q, 409);
-      await next();
+      try {
+        const then = o.service.lookup({ digest: q.digest });
+        const liqThen = then ? marketThen(then).liquidityUsd : null;
+        if (liqThen && q.mint) {
+          const now = await o.service.quick(q.mint);
+          if (!now.market || now.market.liquidityUsd < liqThen * 0.8 || now.vetoes.length) {
+            return c.json({ ...q, insurable: false, premium: null, reason: 'the market has moved since the verdict (liquidity down or a hard flag fired): not insurable at the sealed price' }, 409);
+          }
+        }
+        await next();
+      } catch (e) {
+        o.log?.(`cover · market check failed: ${e instanceof Error ? e.message : String(e)}`);
+        return c.json({ ...q, insurable: false, premium: null, reason: 'could not check the market now; try again' }, 503);
+      } finally { cover.release(key); }
       const paid = settledPayment(c.res.headers.get('payment-response'));
       if (paid && c.res.status === 200) {
         const policy = cover.issue({ digest: q.digest, payout: BigInt(q.payout), premium: BigInt(q.premium!), payer: paid.payer, paymentTx: paid.transaction });
@@ -157,7 +182,10 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
     const gate = paywall({ ...o.paywall, routes: ['POST /mcp'], description: 'Sentinel swarm verdict (MCP tools/call sentinel_verdict)' });
     app.use('/mcp', async (c, next) => {
       if (c.req.method !== 'POST') return next();
-      const body = await c.req.raw.clone().json().catch(() => null) as { method?: string; params?: { name?: string } } | null;
+      const raw = await c.req.raw.clone().json().catch(() => null) as unknown;
+      // JSON-RPC batches would carry a paid tools/call past this check: they are not accepted on /mcp.
+      if (Array.isArray(raw)) return c.json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'batch requests are not supported; send one JSON-RPC message per request' } }, 400);
+      const body = raw as { method?: string; params?: { name?: string } } | null;
       const paid = body?.method === 'tools/call' && body.params?.name === 'sentinel_verdict';
       return paid ? gate(c, next) : next();
     });
@@ -187,14 +215,18 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
     if (!body?.wallet || !SOL.test(body.wallet)) return c.json({ error: 'body must be {"wallet": "<Solana address>", "connectionId"?: "<WalletConnect topic>"}' }, 400);
     if (body.connectionId !== undefined && !/^[0-9a-f]{64}$/i.test(body.connectionId)) return c.json({ error: 'connectionId must be a WalletConnect session topic (64 hex)' }, 400);
     try { return c.json(await ids.request(body.wallet, body.connectionId)); }
-    catch (e) { o.log?.(`idproof · request failed: ${e instanceof Error ? e.message : String(e)}`); return c.json({ error: e instanceof Error ? e.message : 'request failed' }, 502); }
+    catch (e) {
+      if (e instanceof IdRequestLimit) return c.json({ error: e.message }, 429, { 'retry-after': '120' });
+      o.log?.(`idproof · request failed: ${e instanceof Error ? e.message : String(e)}`);
+      return c.json({ error: publicError(e) }, 502);
+    }
   });
   app.post('/id/verify', async c => {
     if (!ids) return c.json({ error: 'creator proofs are not enabled on this server' }, 503);
     const body = await c.req.json().catch(() => null) as { requestTx?: string; presentation?: unknown; solanaSignature?: string } | null;
     if (!body?.requestTx || !/^[0-9a-f]{64}$/i.test(body.requestTx) || !body.presentation || typeof body.solanaSignature !== 'string') return c.json({ error: 'body must be {requestTx, presentation, solanaSignature}' }, 400);
     try { return c.json({ verified: true, proof: await ids.verify({ requestTx: body.requestTx, presentation: body.presentation, solanaSignature: body.solanaSignature }) }); }
-    catch (e) { const m = e instanceof Error ? e.message : String(e); o.log?.(`idproof · verify failed: ${m}`); return c.json({ verified: false, error: m }, 422); }
+    catch (e) { const m = e instanceof Error ? e.message : String(e); o.log?.(`idproof · verify failed: ${m}`); return c.json({ verified: false, error: publicError(e) }, 422); }
   });
   mountMcp(app, '/mcp', mcpOpts);
   // A2A JSON-RPC lives at /a2a (GET there returns the live A2A card). /.well-known/agent-card.json is the registered card,

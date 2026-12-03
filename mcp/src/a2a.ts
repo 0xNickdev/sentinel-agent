@@ -10,7 +10,7 @@ import {
   type AgentExecutor, type ExecutionEventBus, type RequestContext,
 } from '@a2a-js/sdk/server';
 import { TaskState, Role, type AgentCard, type AgentExtension, type Message, type Part } from '@a2a-js/sdk';
-import { isMint, type StoredVerdict, type VerdictService } from '@sentinel/concordium';
+import { isMint, publicError, type StoredVerdict, type VerdictService } from '@sentinel/concordium';
 import type { McpOptions } from './mcp-server.js';
 import { verdictView } from './mcp-server.js';
 
@@ -49,7 +49,8 @@ export class SentinelExecutor implements AgentExecutor {
     }
     status(TaskState.TASK_STATE_WORKING, `Sentinel swarm started on ${mint}: seven specialists and a judge.`);
     try {
-      const v: StoredVerdict = await this.o.service.verdict(mint, ev => {
+      // A2A has no paywall of its own: it shares the free budget with the site's stream.
+      const v: StoredVerdict = await this.o.service.freeVerdict(mint, ev => {
         if (ev.type === 'veto') status(TaskState.TASK_STATE_WORKING, `veto ${ev.veto.code} (${ev.veto.agent}): ${ev.veto.message}`);
         else if (ev.type === 'agent_finding') status(TaskState.TASK_STATE_WORKING, `${ev.finding.agentName}: risk ${ev.finding.riskScore}, confidence ${ev.finding.confidence}. ${ev.finding.summary}`);
         else if (ev.type === 'debate_start') status(TaskState.TASK_STATE_WORKING, `debate between ${ev.agents.join(' and ')} (spread ${ev.spread})`);
@@ -60,7 +61,7 @@ export class SentinelExecutor implements AgentExecutor {
       bus.publish({ kind: 'artifactUpdate', data: { taskId, contextId, append: false, lastChunk: true, metadata: undefined, artifact: { artifactId: v.attestation.digest, name: 'verdict', description: `Sentinel verdict ${v.verdict} ${v.riskScore}/100 for ${mint}`, parts: [data(view), text(`${v.verdict} · risk ${v.riskScore}/100 · confidence ${v.confidence}\n${v.reasoning}`)], metadata: { digest: v.attestation.digest, concordiumTx: v.attestation.concordiumTx }, extensions: [] } } });
       status(TaskState.TASK_STATE_COMPLETED, `${v.verdict} · risk ${v.riskScore}/100 · confidence ${v.confidence}`);
     } catch (e) {
-      status(TaskState.TASK_STATE_FAILED, e instanceof Error ? e.message : String(e));
+      status(TaskState.TASK_STATE_FAILED, publicError(e));
     } finally {
       bus.finished();
     }

@@ -5,10 +5,9 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import type { TokenSnapshot } from '@sentinel/engine';
 import { ATTEST_ALG, type SwarmEvent } from '@sentinel/agents';
 import { SENTINEL_AGENT_KEYS, type SentinelAgentKey } from './agents-manifest.js';
-import type { VerdictService } from './service.js';
+import { FreeBudgetError, type VerdictService } from './service.js';
 import { trackReport } from './track.js';
 import { paywall, type PaywallOptions } from './x402.js';
 
@@ -23,6 +22,15 @@ export interface GatewayOptions {
 }
 
 export const cardPath = (key: SentinelAgentKey) => (key === 'gateway' ? '/.well-known/agent-card.json' : `/agents/${key}/agent-card.json`);
+
+/** What a client is told when a call fails: our own messages pass, anything from a dependency (which may quote a URL with a key) does not. */
+export function publicError(e: unknown): string {
+  const m = e instanceof Error ? e.message : String(e);
+  if (e instanceof FreeBudgetError || /^not a Solana mint/.test(m)) return m;
+  return /https?:\/\/|api[-_]?key|token=/i.test(m) ? 'upstream error' : m.slice(0, 200);
+}
+
+const clampLimit = (q: string | undefined, d: number) => Math.max(1, Math.min(100, Math.floor(Number(q ?? d)) || d));
 
 export function gatewayApp(o: GatewayOptions): Hono {
   const app = new Hono();
@@ -50,16 +58,16 @@ export function gatewayApp(o: GatewayOptions): Hono {
   if (o.publicStream !== false) {
     // Live swarm for the site: one SSE stream per request, events as they happen, verdict last.
     app.get('/stream/verdict', c => {
+      // Unpaid: served from the 5-minute cache or the free budget; `fresh` is a paid-door option and ignored here.
       const mint = c.req.query('mint') ?? '';
-      const fresh = c.req.query('fresh') === '1';
       const encoder = new TextEncoder();
       const stream = new ReadableStream({
         start: async controller => {
           const send = (ev: SwarmEvent | { type: 'error'; error: string }) => controller.enqueue(encoder.encode(`event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`));
           try {
-            await o.service.verdict(mint, ev => { if (ev.type !== 'verdict') send(ev); }, fresh ? { fresh: true } : {}).then(v => send({ type: 'verdict', verdict: v }));
+            await o.service.freeVerdict(mint, ev => { if (ev.type !== 'verdict') send(ev); }).then(v => send({ type: 'verdict', verdict: v }));
           } catch (e) {
-            send({ type: 'error', error: e instanceof Error ? e.message : String(e) });
+            send({ type: 'error', error: publicError(e) });
           } finally {
             controller.close();
           }
@@ -69,7 +77,7 @@ export function gatewayApp(o: GatewayOptions): Hono {
     });
   }
   // Live launches (pump.fun creates off Geyser): JSON snapshot and an SSE stream for the site.
-  app.get('/launches', c => c.json({ enabled: o.service.launchFeedEnabled, launches: o.service.launches(Number(c.req.query('limit') ?? 50)) }));
+  app.get('/launches', c => c.json({ enabled: o.service.launchFeedEnabled, launches: o.service.launches(clampLimit(c.req.query('limit'), 50)) }));
   if (o.publicStream !== false) {
     app.get('/stream/launches', c => {
       if (!o.service.launchFeedEnabled) return c.json({ enabled: false }, 404);
@@ -87,7 +95,7 @@ export function gatewayApp(o: GatewayOptions): Hono {
       return new Response(stream, { headers: { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive', 'x-accel-buffering': 'no' } });
     });
   }
-  app.get('/verdicts', c => c.json(o.service.recent(Number(c.req.query('limit') ?? 20)).map(summary)));
+  app.get('/verdicts', c => c.json(o.service.recent(clampLimit(c.req.query('limit'), 20)).map(summary)));
   // The track: every sealed verdict scored against what happened (Brier, log score, reliability, per specialist).
   app.get('/track', c => c.json(trackReport(o.service.all())));
   app.get('/verdicts/:digest', c => { const v = o.service.lookup({ digest: c.req.param('digest') }); return v ? c.json(v) : c.json({ error: 'unknown digest' }, 404); });
@@ -95,14 +103,16 @@ export function gatewayApp(o: GatewayOptions): Hono {
   if (o.paywall) app.use(paywall(o.paywall));
 
   app.post('/x402/verdict', async c => {
-    const body = (await c.req.json().catch(() => ({}))) as { mint?: string; snapshot?: TokenSnapshot; fresh?: boolean };
-    const mint = body.mint ?? body.snapshot?.mint;
+    // The swarm always reads the chain itself: a caller-supplied snapshot would let anyone get a signed,
+    // anchored verdict on data they made up.
+    const body = (await c.req.json().catch(() => ({}))) as { mint?: string; fresh?: boolean };
+    const mint = typeof body.mint === 'string' ? body.mint : '';
     if (!mint) return c.json({ error: 'mint required' }, 400);
     try {
-      const v = await o.service.verdict(mint, undefined, { ...(body.snapshot ? { snapshot: body.snapshot } : {}), ...(body.fresh ? { fresh: true } : {}) });
+      const v = await o.service.verdict(mint, undefined, body.fresh ? { fresh: true } : {});
       return c.json(v);
     } catch (e) {
-      return c.json({ error: e instanceof Error ? e.message : String(e) }, 400);
+      return c.json({ error: publicError(e) }, 400);
     }
   });
 

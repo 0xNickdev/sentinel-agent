@@ -65,6 +65,32 @@ export function inAccountQueue<T>(account: Account, f: () => Promise<T>): Promis
   return p;
 }
 
+/**
+ * A transaction that reached the node but whose fate is not known here (the wait timed out, the node dropped).
+ * It may still finalize: whoever moved money must check `hash` with txOutcome before ever sending again.
+ */
+export class SubmittedTxError extends Error {
+  constructor(readonly hash: string, why: string) { super(`transaction ${hash} submitted, outcome unknown: ${why}`); }
+}
+
+async function awaitFinal(client: ConcordiumGRPCNodeClient, hash: TransactionHash.Type, hex: string) {
+  try { return await client.waitForTransactionFinalization(hash, 120_000); }
+  catch (e) { throw new SubmittedTxError(hex, e instanceof Error ? e.message : String(e)); }
+}
+
+export type TxOutcome = 'success' | 'rejected' | 'pending' | 'absent';
+
+/** What became of a submitted transaction: finalized (success or rejected), still pending, or unknown to the node. */
+export async function txOutcome(client: ConcordiumGRPCNodeClient, hex: string): Promise<TxOutcome> {
+  let st;
+  try { st = await client.getBlockItemStatus(TransactionHash.fromHexString(hex)); }
+  catch (e) { if (/not.?found/i.test(e instanceof Error ? e.message : String(e))) return 'absent'; throw e; }
+  if (st.status !== 'finalized') return 'pending';
+  const summary = st.outcome.summary;
+  if (!summary) return 'pending'; // undecodable: never treat as a failure that would allow a resend
+  return getTransactionRejectReason(summary) ? 'rejected' : 'success';
+}
+
 function send(client: ConcordiumGRPCNodeClient, network: Network, account: Account, type: AccountTransactionType, payload: AccountTransaction['payload'], log?: (m: string) => void): Promise<TxResult> {
   return inAccountQueue(account, () => sendNow(client, network, account, type, payload, log));
 }
@@ -76,8 +102,8 @@ async function sendNow(client: ConcordiumGRPCNodeClient, network: Network, accou
   const hash = await client.sendAccountTransaction(tx, signature);
   const hex = TransactionHash.toHexString(hash);
   log?.(`sent ${AccountTransactionType[type]} ${hex}, waiting for finalization`);
-  const result = await client.waitForTransactionFinalization(hash, 120_000);
-  if (!result.summary) throw new Error(`transaction ${hex}: node returned a summary this SDK cannot decode`);
+  const result = await awaitFinal(client, hash, hex);
+  if (!result.summary) throw new SubmittedTxError(hex, 'node returned a summary this SDK cannot decode');
   const reject = getTransactionRejectReason(result.summary);
   if (reject) throw new Error(`transaction ${hex} rejected: ${JSON.stringify(reject, (_, v) => (typeof v === 'bigint' ? v.toString() : v))}`);
   return { hash: hex, blockHash: result.blockHash.toString(), explorer: explorerTx(network, hex), summary: result.summary };
@@ -147,8 +173,8 @@ async function transferPltNow(client: ConcordiumGRPCNodeClient, network: Network
   const hash = await Token.transfer(token, account.address, { recipient: AccountAddress.fromBase58(to), amount: TokenAmount.create(amount, token.info.state.decimals), memo: CborMemo.fromString(memo) }, account.signer, undefined, { autoScale: false, validate: true });
   const hex = TransactionHash.toHexString(hash);
   log?.(`sent ${tokenId} transfer ${hex}, waiting for finalization`);
-  const result = await client.waitForTransactionFinalization(hash, 120_000);
-  if (!result.summary) throw new Error(`transaction ${hex}: node returned a summary this SDK cannot decode`);
+  const result = await awaitFinal(client, hash, hex);
+  if (!result.summary) throw new SubmittedTxError(hex, 'node returned a summary this SDK cannot decode');
   const reject = getTransactionRejectReason(result.summary);
   if (reject) throw new Error(`transaction ${hex} rejected: ${JSON.stringify(reject, (_, v) => (typeof v === 'bigint' ? v.toString() : v))}`);
   return { hash: hex, blockHash: result.blockHash.toString(), explorer: explorerTx(network, hex), summary: result.summary };
