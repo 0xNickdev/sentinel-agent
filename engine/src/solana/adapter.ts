@@ -240,11 +240,24 @@ export class SolanaAdapter {
     }
     const oldest = all.slice(-this.opts.maxSignatures).reverse();
     const txs: ParsedTransactionWithMeta[] = [];
-    // Providers cap getTransaction batches (Shyft: 10), so stay small and polite.
-    const B = this.opts.batchSize;
-    for (let i = 0; i < oldest.length; i += B) {
-      const batch = await this.conn.getParsedTransactions(oldest.slice(i, i + B).map(s => s.signature), { maxSupportedTransactionVersion: 1 });
+    // Providers cap getTransaction batches (Shyft: 10; a free Helius key refuses anything past 2 with a 429), so stay
+    // small and polite, and halve the batch whenever the provider refuses one, down to single requests.
+    let B = this.opts.batchSize;
+    for (let i = 0; i < oldest.length;) {
+      let batch;
+      try {
+        batch = await this.conn.getParsedTransactions(oldest.slice(i, i + B).map(s => s.signature), { maxSupportedTransactionVersion: 1 });
+      } catch (e) {
+        if (B > 1 && /429|too many requests/i.test(e instanceof Error ? e.message : String(e))) {
+          B = Math.max(1, Math.floor(B / 2));
+          this.opts.log?.(`history: provider refused a getTransaction batch; batch size now ${B}`);
+          await new Promise(r => setTimeout(r, 1000));
+          continue;
+        }
+        throw e;
+      }
       for (const tx of batch) if (tx) txs.push(tx);
+      i += B;
       if (this.opts.batchDelayMs) await new Promise(r => setTimeout(r, this.opts.batchDelayMs));
     }
     // The creator is the fee payer of the mint's first transaction.
