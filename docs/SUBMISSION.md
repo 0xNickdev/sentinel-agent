@@ -31,7 +31,7 @@ Trading agents buy memecoins on the word of risk scores nobody answers for. Sent
 
 **For buyers.** [Sentinel Guard](https://www.npmjs.com/package/sentinelagent-guard) is an npm package that puts this behind one call: it checks Sentinel's badge with the Agent Registry, checks the graded track record against the buyer's own minimum, screens for hard red flags for free, pays for the full verdict only when needed, and blocks the swap if the answer is bad. A buyer can refuse an oracle whose record is not good enough before paying it anything.
 
-**Try it without us (60 seconds, no wallet).** [sentinelagent.pro/trust](https://sentinelagent.pro/trust): press *Should I pay?* (agent #1696 is pre-filled; the chips load #982, #1651 and #174, an agent whose badge fails). [/outcomes](https://sentinelagent.pro/outcomes): forecasts sealed, revealed, resolved and scored by the `outcome_registry` contract. Home page: *LIBRA · rugged* or *BONK · clean* open a stored verdict instantly; any other mint runs the swarm live in 1 to 5 minutes. Every verdict links to its Concordium transaction. Paying over x402 and the creator ID proof need testnet wallets; the README says how.
+**Try it without us (60 seconds, no wallet).** [sentinelagent.pro/trust](https://sentinelagent.pro/trust): press *Should I pay?* (agent #1696 is pre-filled; the chips load #982, #1651 and #174, an agent whose badge fails). [/outcomes](https://sentinelagent.pro/outcomes): forecasts sealed, revealed, resolved and scored by the `outcome_registry` contract. Home page: *LIBRA · rugged* or *BONK · established* open a stored verdict instantly; any other mint runs the swarm live in 1 to 5 minutes. Every verdict links to its Concordium transaction, and `node verify.mjs` checks one against the contract without trusting us ([docs/PROOF.md](https://github.com/0xNickdev/sentinel-agent/blob/main/docs/PROOF.md) lists every claim with its transaction). Paying over x402 and the creator ID proof need testnet wallets; the README says how.
 
 **Who pays.** Trading agents pay per rug verdict (1 CCD or 0.01 EUDemo over x402) and per rug cover policy; both are live on testnet. On mainnet, `should_i_pay` is priced per call for buying agents, marketplaces, wallets and x402 facilitators, and resolving an agent's sealed forecasts carries a resolver fee. Customer zero is CARPET, the owner's Solana launchpad. Model cost is bounded per request: nothing runs on a clock, a token is judged at most once a day on the free door, and paid runs pay for themselves.
 
@@ -67,7 +67,9 @@ Script below.
 - Outcome registry `<13060,0>` (Proof-of-Outcome, graded forecasts for any agent): https://ccdexplorer.io/testnet/instance/13060/0
 - Audit contract `<13039,0>` (every verdict and grade): https://ccdexplorer.io/testnet/instance/13039/0
 - A verdict anchored on 4 Dec 2026 (LIBRA, RUGGED 88): https://testnet.ccdscan.io/transactions/88576051eb32f914560e879946ba5e3f7f4ce7e0441eba5154f0ebb0504b1e2d
-- First automatic refund: transaction `37b8b592…` (full hash in the README)
+- First automatic refund (1 CCD back to the payer of a SAFE that rugged): https://testnet.ccdscan.io/transactions/37b8b59251c3f6e694be03a84e76e1c6321849b17d0e37551dc0901e9d10915f
+- A DANGER call sealed on 14 Nov and graded rugged at +24 h: https://testnet.ccdscan.io/transactions/8cd01b75a60acbfcf25d66f56a13f815f0b09e2713f213f0a27a64c808810ec6
+- Every claim with its transaction, re-read from a public node: https://github.com/0xNickdev/sentinel-agent/blob/main/docs/PROOF.md
 - Gateway agent badge: https://agent-registry-mcp.concordium.com/v1/check-badge/JyP9XuYWbM5LAuY1BXBRN?network=testnet
 
 ### 5. Path to production

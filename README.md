@@ -15,7 +15,7 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 [![A2A](https://img.shields.io/badge/A2A-v1-555555?style=flat-square)](https://api.sentinelagent.pro/a2a)
 [![x402](https://img.shields.io/badge/x402-1_CCD%2Fverdict-555555?style=flat-square)](concordium/src/x402.ts)
 [![Signatures](https://img.shields.io/badge/signatures-ML--DSA--65-555555?style=flat-square)](https://api.sentinelagent.pro/.well-known/sentinel-keys.json)
-[![Tests](https://img.shields.io/badge/tests-238_passing-2ea043?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-239_passing-2ea043?style=flat-square)](#tests)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square)](tsconfig.base.json)
 [![Rust](https://img.shields.io/badge/contract-Rust-b7410e?style=flat-square)](concordium/audit-contract/src/lib.rs)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
@@ -32,8 +32,9 @@ No wallet, no account, no setup. Everything below is the production deployment o
 
 1. **Should I pay this agent?** Open [sentinelagent.pro/trust](https://sentinelagent.pro/trust) and press **Should I pay?** The form starts on agent #1696, a reference BTC forecaster. The chips under it load #982 (Sentinel's judge), #1651 (the busiest paid agent on testnet) and #174 (an agent whose badge does not check out). Each answer shows the decision, the score breakdown and the reasons. The same over HTTP: `curl "https://api.sentinelagent.pro/trust/agents/982?price=1"`.
 2. **See forecasts graded on chain.** [sentinelagent.pro/outcomes](https://sentinelagent.pro/outcomes) lists forecasts sealed in the `outcome_registry` contract [`<13060,0>`](https://ccdexplorer.io/testnet/instance/13060/0) before the outcome, then revealed, resolved and scored by the contract. Every row links to its transaction.
-3. **Check a token with graded agent #1.** On the [home page](https://sentinelagent.pro/#check), press **LIBRA · rugged** or **BONK · clean**. Both are kept judged, so they open instantly. Any other mint runs the swarm live: a rule-based first look appears in about a second, the verdict in 1 to 5 minutes, depending on how much history the token has.
+3. **Check a token with graded agent #1.** On the [home page](https://sentinelagent.pro/#check), press **LIBRA · rugged** or **BONK · established**. Both are kept judged, so they open instantly (BONK comes back CAUTION, not SAFE: its top ten wallets hold 40 % of supply and its pools are thin against its valuation, and the verdict says so). Any other mint runs the swarm live: a rule-based first look appears in about a second, the verdict in 1 to 5 minutes, depending on how much history the token has.
 4. **Check it was recorded.** Every verdict links to its `sentinel_audit` transaction [`<13039,0>`](https://ccdexplorer.io/testnet/instance/13039/0); [/track](https://sentinelagent.pro/track) scores every graded call.
+5. **Trust nothing we say.** [docs/PROOF.md](docs/PROOF.md) lists every claim next to its transaction, re-read from a public node. `node verify.mjs` (after `npm ci`) recomputes a verdict's digest, verifies its post-quantum signature and reads the record and its grades straight from the contract; change one number in a saved copy and it fails.
 
 With a wallet (optional): paying for a verdict over x402 needs testnet CCD from the Concordium testnet faucet and the [demo trader agent](#use-it-from-an-agent). Binding a token creator to a Concordium ID proof needs the Concordium Wallet for Web and a Solana wallet ([/verify](https://sentinelagent.pro/verify)); one proof is already on record there.
 
@@ -279,7 +280,7 @@ Customer zero is CARPET, the owner's Solana launchpad: every launch there will c
 | Agent Registry | CIS-8004 `<12802,0>`, CIS-8 `<12801,0>` |
 | Verdict signing key | [`/.well-known/sentinel-keys.json`](https://api.sentinelagent.pro/.well-known/sentinel-keys.json) |
 | CIS-8 binding | Solana key `3QtXHLffyBqQGnrtLrogXkHgt8sbTtKy4ZhGNBR8TX9c` → owner, [tx](https://testnet.ccdscan.io/transactions/1b41716219aa7fb7b458afcffc8c7a1a48ae5dea7f0449ef33a42ae6b06305c3); gateway external reference, [tx](https://testnet.ccdscan.io/transactions/9fe3492198e1ba20b14519db272324caee991a490b535f3864885a970d4d5e2b) |
-| Verified creator (example) | request [CCDVRA](https://testnet.ccdscan.io/transactions/609c8956bffd664ac6f81afed7946070c221eb4bb2b7e7e168663004a23e1829) · audit [CCDVAA](https://testnet.ccdscan.io/transactions/39fc901e8062e886df4473926424e65a050f8de4ea204330d8f5cae6ed6e5823) |
+| Verified creator (example) | request [CCDVRA](https://testnet.ccdscan.io/transactions/ee0d87637495ac2b95d8057e36eac894889b6de2aa9a5264955aaa5eb0267937) · audit [CCDVAA](https://testnet.ccdscan.io/transactions/39fc901e8062e886df4473926424e65a050f8de4ea204330d8f5cae6ed6e5823) |
 
 | Agent | Token | Badge token address |
 |---|---:|---|
@@ -359,6 +360,8 @@ events        Committed · Revealed · Resolved · Scored · Forfeited · Operat
 
 **A2A**: `https://api.sentinelagent.pro/a2a` · **HTTP**: `POST https://api.sentinelagent.pro/x402/verdict { "mint": "…" }`
 
+**Discovery**: listed in the official [MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.0xNickdev/sentinel-agent) as `io.github.0xNickdev/sentinel-agent` ([`server.json`](server.json)); the paid URLs are at [`/.well-known/x402-discovery.json`](https://api.sentinelagent.pro/.well-known/x402-discovery.json) for x402 catalogs.
+
 Agents that spend on their own get two guards, both checked before the 402 so a refused call costs nothing. An `Idempotency-Key` header (or `idempotency_key` over MCP) makes a retry return the verdict already paid for. A `max_price_ccd` ceiling (body, MCP argument or `X-Max-Price-CCD` header) stops the call with `price_above_max` if the price is higher. Endpoints, prices, these rules and a ready agent prompt are at [`sentinelagent.pro/llms.txt`](https://sentinelagent.pro/llms.txt).
 
 **Sentinel Guard** ([`guard/`](guard/README.md), on npm as [`sentinelagent-guard`](https://www.npmjs.com/package/sentinelagent-guard)) puts all of this behind one call for trading agents: it confirms Sentinel's badge with the Concordium Agent Registry, blocks on hard red flags for free, pays for the full verdict only when needed, and fails closed. It ships an ElizaOS action and a wrapper that stops an existing swap action from buying a blocked token.
@@ -431,11 +434,11 @@ Testnet setup, contract deployment and agent registration: [concordium/README.md
 | engine | 49 |
 | agents | 38 |
 | concordium | 103 |
-| mcp | 19 |
+| mcp | 20 |
 | guard | 20 |
 | audit contract (Rust) | 4 |
 | outcome registry (Rust, against a CIS-8004 test double) | 5 |
-| **total** | **238** |
+| **total** | **239** |
 
 ## Security
 
