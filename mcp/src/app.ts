@@ -63,6 +63,16 @@ export function sentinelApp(o: SentinelAppOptions): Hono {
   app.use('/x402/verdict', guard);
   const llms = llmsTxt({ baseUrl: o.baseUrl, siteUrl: o.siteUrl ?? 'https://sentinelagent.pro', network: o.network, priceMicroCcd: o.paywall?.priceMicroCcd ?? null, payTo: o.paywall?.payTo ?? null, resolver: process.env.CONCORDIUM_SUBMITTER_ADDRESS ?? null });
   app.get('/llms.txt', c => c.text(llms, 200, { 'cache-control': 'public, max-age=300' }));
+  // x402 discovery: the paid URLs, for catalogs that crawl an origin. The 402 of each URL stays the source of truth for price and asset.
+  app.get('/.well-known/x402-discovery.json', c => (o.paywall
+    ? c.json({
+      schema: 'x402-discovery/v1',
+      resources: [
+        { url: `${o.baseUrl}/x402/verdict`, method: 'POST', description: 'Rug verdict on a Solana token by a nine-agent swarm, signed (ML-DSA-65) and anchored on Concordium', network: o.paywall.network },
+        ...(o.cover ? [{ url: `${o.baseUrl}/x402/cover`, method: 'POST', description: 'Rug cover on a fresh verdict: premium from the sealed probability, paid out automatically if graded rugged at +24 h', network: o.paywall.network }] : []),
+      ],
+    }, 200, { 'cache-control': 'public, max-age=300' })
+    : c.json({ schema: 'x402-discovery/v1', resources: [] })));
   // Guarantee receipts: after the x402 layer has settled (PAYMENT-RESPONSE carries payer and transaction), read the
   // verdict digest from the answer and record who paid for it. Unsettled or replayed calls carry no receipt.
   const book = o.guarantee ?? null;

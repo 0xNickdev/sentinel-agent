@@ -67,3 +67,16 @@ node concordium/dist/scripts/register-agents.js
 ## Later: site on Vercel instead of the tunnel
 
 If the site moves to Vercel, keep `api.*` on the tunnel and point the apex at Vercel in Cloudflare DNS (A `@` → `76.76.21.21`, CNAME `www` → `cname.vercel-dns.com`, both **DNS only**, grey cloud). Remove the apex ingress rule from the tunnel config.
+
+## MCP Registry listing
+
+`server.json` at the repository root lists the hosted MCP server (`https://api.sentinelagent.pro/mcp`, Streamable HTTP) as `io.github.0xNickdev/sentinel-agent`. It has only `remotes`, so no package needs publishing first. The `io.github.0xNickdev` namespace is proven by signing in as that GitHub account.
+
+```bash
+brew install mcp-publisher          # or the release binary from github.com/modelcontextprotocol/registry
+mcp-publisher login github          # device flow, as 0xNickdev
+mcp-publisher publish               # reads ./server.json
+curl -s "https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.0xNickdev/sentinel-agent"
+```
+
+Bump `version` in `server.json` before each new publish; a version can be published once.

@@ -80,6 +80,17 @@ describe('abuse paths found in review', () => {
     expect(r.status).toBe(400);
   });
 
+  it('lists the paid URLs for x402 catalogs, and nothing without a paywall', async () => {
+    const service = new VerdictService({ rpcUrl: 'http://127.0.0.1:1', llm: fakeLLM({}, { verdict: 'SAFE', riskScore: 10 }) });
+    const base = { service, cardsDir: mkdtempSync(join(tmpdir(), 'c-')), network: 'testnet' as const, baseUrl: 'https://s.example', rateLimitPerMinute: 0 };
+    const paid = sentinelApp({ ...base, paywall: { network: 'testnet', facilitatorUrl: 'http://127.0.0.1:1', payTo: '4Q6F8vgX8ESuH5B6kY47oZYssBFRea37ad4wE9Drx71HexJdvL', priceMicroCcd: '1000000', routes: ['POST /x402/verdict'] } });
+    const d = await (await paid.request('/.well-known/x402-discovery.json')).json() as { schema: string; resources: { url: string; method: string }[] };
+    expect(d.schema).toBe('x402-discovery/v1');
+    expect(d.resources.map(r => [r.method, r.url])).toEqual([['POST', 'https://s.example/x402/verdict']]); // cover is listed only when it is on
+    const free = await (await sentinelApp(base).request('/.well-known/x402-discovery.json')).json() as { resources: unknown[] };
+    expect(free.resources).toEqual([]);
+  });
+
   it('serves the free stream from cache and stops new runs past the free budget', async () => {
     const { service, mint } = mk(0);
     await expect(service.freeVerdict(mint)).rejects.toThrow(/free swarm budget/);

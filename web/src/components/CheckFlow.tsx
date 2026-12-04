@@ -136,7 +136,7 @@ function HeroCopy() {
 
 const EXAMPLES = [
   { label: "LIBRA · rugged", mint: "Bo9jh3wsmcC2AjakLWzNmKJ3SgtZmXEcSaW7L2FAvUsU" },
-  { label: "BONK · clean", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+  { label: "BONK · established", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
 ];
 function Examples({ onPick }: { onPick: (m: string) => void }) {
   return (
