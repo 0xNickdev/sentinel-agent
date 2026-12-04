@@ -15,6 +15,7 @@ import { HORIZONS, LaunchFeed, OUTCOME_RULE, type TokenSnapshot } from '@sentine
 import { AuditClient } from './audit.js';
 import { Resolver } from './track.js';
 import { LaunchSampler } from './sampler.js';
+import { WarmKeeper } from './warm.js';
 import { accountFromEnv, nodeClient } from './chain.js';
 import type { Network } from './registry.js';
 import { VerdictService } from './service.js';
@@ -36,6 +37,8 @@ export interface Bootstrap {
   resolver: Resolver | null;
   /** judges random live launches on a clock to feed the track; null unless SENTINEL_SAMPLER_EVERY_MIN is set */
   sampler: LaunchSampler | null;
+  /** keeps the site's example tokens judged; null unless SENTINEL_WARM_MINTS is set */
+  warm: WarmKeeper | null;
   /** Concordium ID proofs bound to creator wallets; null without a verifier account (the sponsor pays the anchors) */
   creatorProofs: CreatorProofs | null;
   /** the verdict guarantee: refunds a paid SAFE that rugs; null without a paywall */
@@ -107,7 +110,7 @@ export function bootstrapFromEnv(root: string, log: (m: string) => void = m => c
     : null;
   log(creatorProofs ? `idproof · on · verifier ${verifier!.address.toString()}` : 'idproof · off (needs CONCORDIUM_SPONSOR_* or CONCORDIUM_VERIFIER_*)');
 
-  const service = new VerdictService({ rpcUrl: process.env.SOLANA_RPC_URL ?? 'https://api.mainnet-beta.solana.com', fallbackRpcUrl: process.env.SOLANA_RPC_URL_FALLBACK || process.env.SOLANA_RPC_URL_SHYFT || null, audit, dataDir, launchFeed, creatorProofs, log, ...(process.env.SENTINEL_FREE_RUNS_PER_HOUR ? { freeRunsPerHour: Math.max(0, Number(process.env.SENTINEL_FREE_RUNS_PER_HOUR) || 0) } : {}) });
+  const service = new VerdictService({ rpcUrl: process.env.SOLANA_RPC_URL ?? 'https://api.mainnet-beta.solana.com', fallbackRpcUrl: process.env.SOLANA_RPC_URL_FALLBACK || process.env.SOLANA_RPC_URL_SHYFT || null, audit, dataDir, launchFeed, creatorProofs, log, ...(process.env.SENTINEL_FREE_RUNS_PER_HOUR ? { freeRunsPerHour: Math.max(0, Number(process.env.SENTINEL_FREE_RUNS_PER_HOUR) || 0) } : {}), ...(process.env.SENTINEL_FREE_CACHE_HOURS ? { freeCacheS: Math.max(0, Number(process.env.SENTINEL_FREE_CACHE_HOURS) || 0) * 3600 } : {}) });
 
   // Demo snapshots: pre-warmed TokenSnapshot JSON files so the demo never waits on RPC.
   const seedDir = process.env.SENTINEL_SEED_SNAPSHOTS;
@@ -129,6 +132,11 @@ export function bootstrapFromEnv(root: string, log: (m: string) => void = m => c
     ? new LaunchSampler({ service, everyMin, perDay: Number(process.env.SENTINEL_SAMPLER_PER_DAY ?? 48), log })
     : null;
   log(sampler ? `sample · on: one launch every ${everyMin} min, at most ${process.env.SENTINEL_SAMPLER_PER_DAY ?? 48}/day` : 'sample · off (set SENTINEL_SAMPLER_EVERY_MIN to judge live launches for the track)');
+  // Warm list: the example tokens on the site, re-judged once a cache period so a visitor never waits on them.
+  const warmMints = (process.env.SENTINEL_WARM_MINTS ?? '').split(',').map(m => m.trim()).filter(Boolean);
+  const cacheS = (Number(process.env.SENTINEL_FREE_CACHE_HOURS) || 24) * 3600;
+  const warm = warmMints.length ? new WarmKeeper({ service, mints: warmMints, refreshS: Math.max(3600, cacheS - 3600), log }) : null;
+  log(warm ? `warm · on: ${warmMints.length} example token(s), one run each per ${cacheS / 3600} h` : 'warm · off (set SENTINEL_WARM_MINTS to keep the example tokens judged)');
   // Guarantee: refunds come from the pool above (CONCORDIUM_GUARANTEE or the sponsor), only for payments this server settled.
   const guarantee = paywall
     ? new GuaranteeBook({ network, pool, client: pool ? nodeClient(network, process.env.CONCORDIUM_NODE) : null, lookup: digest => service.lookup({ digest }), dataDir, log,
@@ -170,5 +178,5 @@ export function bootstrapFromEnv(root: string, log: (m: string) => void = m => c
     : null;
   log(cover ? `cover · on: premiums to ${pool ? pool.address.toString() : 'nobody (read-only)'}` : 'cover · off (needs the paywall)');
   const corsOrigins = (process.env.SENTINEL_CORS_ORIGINS ?? 'http://localhost:3000,http://localhost:3100').split(',').map(s => s.trim()).filter(Boolean);
-  return { network, baseUrl, cardsDir, dataDir, service, paywall, facilitatorUrl, audit: Boolean(audit), corsOrigins, resolver, sampler, creatorProofs, guarantee, outcomes, trust, claims, cover, log };
+  return { network, baseUrl, cardsDir, dataDir, service, paywall, facilitatorUrl, audit: Boolean(audit), corsOrigins, resolver, sampler, warm, creatorProofs, guarantee, outcomes, trust, claims, cover, log };
 }

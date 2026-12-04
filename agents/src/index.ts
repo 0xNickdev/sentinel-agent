@@ -7,5 +7,6 @@ export { SPECIALISTS, SHARED_SYSTEM, specialistById, type Specialist } from './s
 export { JUDGE_SYSTEM, ADVOCATE_SYSTEM } from './judge.js';
 export { marketStats, type MarketStats } from './market.js';
 export { FIXTURES, cleanToken, rugToken, type FixtureName } from './fixtures.js';
-export { loadEnv, modelConfig, DEFAULTS } from './env.js';
+export { loadEnv, modelConfig, llmProvider, DEFAULTS, DEEPSEEK_DEFAULTS } from './env.js';
+export { DeepSeekLLM, createLLM, extractJson } from './deepseek.js';
 export { ATTEST_ALG, keysFromSeed, keysFromEnv, randomSeedHex, signVerdict, verifyVerdict, attestationMessage, type AttestationKeys, type Signature } from './attest.js';

@@ -9,9 +9,9 @@
 //   options: --no-debate  --quiet  --out file  --agents holders,contract
 import { readFileSync, writeFileSync } from 'node:fs';
 import { analyze, SolanaAdapter, type TokenSnapshot } from '@sentinel/engine';
-import { loadEnv, modelConfig } from './env.js';
+import { llmProvider, loadEnv, modelConfig } from './env.js';
 import { FIXTURES, type FixtureName } from './fixtures.js';
-import { AnthropicLLM } from './llm.js';
+import { createLLM } from './deepseek.js';
 import type { AgentFinding, AgentId, SwarmEvent, Verdict } from './schema.js';
 import { runSwarm } from './swarm.js';
 
@@ -59,8 +59,9 @@ log(dim(`engine · ${ev.flags.length} flags, baseline ${ev.baselineScore}/100: $
 
 // ── Swarm ──────────────────────────────────────────────────────────────────
 const cfg = modelConfig();
-if (!process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
-  console.error(red(`ANTHROPIC_API_KEY is not set${envFile ? ` (looked in ${envFile})` : ' and no .env found'}. Add it to .env at the repo root.`));
+const provider = llmProvider();
+if (provider === 'deepseek' ? !process.env.DEEPSEEK_API_KEY : !process.env.ANTHROPIC_API_KEY && !process.env.ANTHROPIC_AUTH_TOKEN) {
+  console.error(red(`${provider === 'deepseek' ? 'DEEPSEEK_API_KEY' : 'ANTHROPIC_API_KEY'} is not set${envFile ? ` (looked in ${envFile})` : ' and no .env found'}. Add it to .env at the repo root.`));
   process.exit(2);
 }
 log(`${bold('SENTINEL SWARM')} ${dim(`· specialists ${cfg.specialist} (${cfg.specialistEffort}) · judge ${cfg.judge} (${cfg.judgeEffort})`)}`);
@@ -89,7 +90,7 @@ function findingLine(f: AgentFinding, tag = '✓') {
 
 const agentsArg = flag('--agents')?.split(',').map(s => s.trim()).filter(Boolean) as AgentId[] | undefined;
 let verdict: Verdict | undefined;
-const gen = runSwarm(snapshot, { llm: new AnthropicLLM(), ...(has('--no-debate') ? { debate: false } : {}), ...(agentsArg ? { agents: agentsArg } : {}) });
+const gen = runSwarm(snapshot, { llm: createLLM(), ...(has('--no-debate') ? { debate: false } : {}), ...(agentsArg ? { agents: agentsArg } : {}) });
 while (true) {
   const next = await gen.next();
   if (next.done) { verdict = next.value; break; }

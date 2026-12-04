@@ -8,6 +8,7 @@ export * from './service.js';
 export * from './bootstrap.js';
 export * from './track.js';
 export * from './sampler.js';
+export * from './warm.js';
 export * from './idproof.js';
 export * from './guarantee.js';
 export * from './outcomes.js';

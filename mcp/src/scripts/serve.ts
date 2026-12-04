@@ -16,6 +16,7 @@ const app = sentinelApp({ service: b.service, cardsDir: b.cardsDir, network: b.n
 const port = Number(process.env.SENTINEL_GATEWAY_PORT ?? process.env.PORT ?? 4020);
 b.resolver?.start();
 b.sampler?.start();
+b.warm?.start();
 b.guarantee?.start();
 b.outcomes?.start();
 b.cover?.start();

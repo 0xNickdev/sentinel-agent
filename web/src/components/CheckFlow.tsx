@@ -144,6 +144,7 @@ function Examples({ onPick }: { onPick: (m: string) => void }) {
       <span className="text-fg-4 self-center">try</span>
       {EXAMPLES.map(e => <button key={e.mint} onClick={() => onPick(e.mint)} className="pill pill-ghost h-8 text-xs">{e.label}</button>)}
       <span className="text-fg-4 self-center">or judge a live launch below</span>
+      <p className="basis-full mt-1 mono text-[11px] text-fg-4">examples open instantly · a new token shows a rule check in about a second, the full swarm in 1 to 5 minutes</p>
     </div>
   );
 }

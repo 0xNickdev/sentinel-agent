@@ -3,7 +3,7 @@
 // Streams swarm events to whoever is listening for the request.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { AnthropicLLM, CONSENSUS, detectVetoes, judgeToken, keysFromEnv, scoreToBand, signVerdict, type AttestationKeys, type LLM, type SwarmEvent, type SwarmOptions, type Verdict } from '@sentinel/agents';
+import { createLLM, CONSENSUS, detectVetoes, judgeToken, keysFromEnv, scoreToBand, signVerdict, type AttestationKeys, type LLM, type SwarmEvent, type SwarmOptions, type Verdict } from '@sentinel/agents';
 import { SolanaAdapter, analyze, type CreatorProof, type LaunchEvent, type LaunchFeed, type Outcome, type TokenSnapshot } from '@sentinel/engine';
 import type { AuditClient } from './audit.js';
 import type { Account } from './chain.js';
@@ -15,6 +15,8 @@ export interface VerdictServiceOptions {
   rpcUrl: string;
   /** new swarm runs per hour on the unpaid doors (site stream, A2A); default 20 */
   freeRunsPerHour?: number;
+  /** the unpaid door serves a verdict on the same mint for this long before the swarm runs again (default 24 h) */
+  freeCacheS?: number;
   /** a second RPC tried when the first refuses (401/403/429): keeps verdicts flowing when a provider key runs out */
   fallbackRpcUrl?: string | null;
   /** pause before the primary RPC is tried again when the fallback fails too (rate limits clear in seconds); default 20 s */
@@ -90,7 +92,7 @@ export class VerdictService {
     if (this.keys.ephemeral) o.log?.('attest · SENTINEL_PQ_SEED not set: using an ephemeral ML-DSA-65 key (signatures valid for this process only)');
     this.adapter = new SolanaAdapter({ rpcUrl: o.rpcUrl, log: m => o.log?.(`engine · ${m}`) });
     this.fallback = o.fallbackRpcUrl && o.fallbackRpcUrl !== o.rpcUrl ? new SolanaAdapter({ rpcUrl: o.fallbackRpcUrl, log: m => o.log?.(`engine (fallback rpc) · ${m}`) }) : null;
-    this.llm = o.llm ?? new AnthropicLLM();
+    this.llm = o.llm ?? createLLM();
     this.file = o.dataDir ? join(o.dataDir, 'verdicts.jsonl') : null;
     this.outcomesFile = o.dataDir ? join(o.dataDir, 'outcomes.jsonl') : null;
     if (o.dataDir) {
@@ -193,14 +195,14 @@ export class VerdictService {
   private readonly freeByMint = new Map<string, Promise<StoredVerdict>>();
 
   /**
-   * The unpaid door (the site's live stream, A2A): a verdict under 5 minutes old is served as is, `fresh` is
-   * never honoured, the same mint runs once however many ask, and new swarm runs draw on a shared budget
+   * The unpaid door (the site's live stream, A2A): a verdict younger than freeCacheS (default 24 h) is served as is,
+   * so a token is paid for once however many visitors open it; `fresh` is never honoured, the same mint runs once however many ask, and new swarm runs draw on a shared budget
    * (SENTINEL_FREE_RUNS_PER_HOUR, default 20; at most 2 at a time). Past the budget only the paid door runs.
    */
   async freeVerdict(mint: string, onEvent?: (ev: SwarmEvent) => void): Promise<StoredVerdict> {
     if (!isMint(mint)) throw new Error(`not a Solana mint: ${mint}`);
     const prev = this.byMint.get(mint);
-    if (prev && Date.now() / 1000 - prev.stored.at < 300) { onEvent?.({ type: 'verdict', verdict: prev }); return prev; }
+    if (prev && Date.now() / 1000 - prev.stored.at < (this.o.freeCacheS ?? 86_400)) { onEvent?.({ type: 'verdict', verdict: prev }); return prev; }
     const running = this.freeByMint.get(mint);
     if (running) return running;
     const perHour = this.o.freeRunsPerHour ?? 20;
