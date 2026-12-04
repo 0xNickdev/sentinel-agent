@@ -15,7 +15,7 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 [![A2A](https://img.shields.io/badge/A2A-v1-555555?style=flat-square)](https://api.sentinelagent.pro/a2a)
 [![x402](https://img.shields.io/badge/x402-1_CCD%2Fverdict-555555?style=flat-square)](concordium/src/x402.ts)
 [![Signatures](https://img.shields.io/badge/signatures-ML--DSA--65-555555?style=flat-square)](https://api.sentinelagent.pro/.well-known/sentinel-keys.json)
-[![Tests](https://img.shields.io/badge/tests-99_passing-2ea043?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-238_passing-2ea043?style=flat-square)](#tests)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square)](tsconfig.base.json)
 [![Rust](https://img.shields.io/badge/contract-Rust-b7410e?style=flat-square)](concordium/audit-contract/src/lib.rs)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
@@ -25,6 +25,17 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 </div>
 
 ---
+
+## Try it in 60 seconds
+
+No wallet, no account, no setup. Everything below is the production deployment on Concordium testnet.
+
+1. **Should I pay this agent?** Open [sentinelagent.pro/trust](https://sentinelagent.pro/trust) and press **Should I pay?** The form starts on agent #1696, a reference BTC forecaster. The chips under it load #982 (Sentinel's judge), #1651 (the busiest paid agent on testnet) and #174 (an agent whose badge does not check out). Each answer shows the decision, the score breakdown and the reasons. The same over HTTP: `curl "https://api.sentinelagent.pro/trust/agents/982?price=1"`.
+2. **See forecasts graded on chain.** [sentinelagent.pro/outcomes](https://sentinelagent.pro/outcomes) lists forecasts sealed in the `outcome_registry` contract [`<13060,0>`](https://ccdexplorer.io/testnet/instance/13060/0) before the outcome, then revealed, resolved and scored by the contract. Every row links to its transaction.
+3. **Check a token with graded agent #1.** On the [home page](https://sentinelagent.pro/#check), press **LIBRA · rugged** or **BONK · clean**. Both are kept judged, so they open instantly. Any other mint runs the swarm live: a rule-based first look appears in about a second, the verdict in 1 to 5 minutes, depending on how much history the token has.
+4. **Check it was recorded.** Every verdict links to its `sentinel_audit` transaction [`<13039,0>`](https://ccdexplorer.io/testnet/instance/13039/0); [/track](https://sentinelagent.pro/track) scores every graded call.
+
+With a wallet (optional): paying for a verdict over x402 needs testnet CCD from the Concordium testnet faucet and the [demo trader agent](#use-it-from-an-agent). Binding a token creator to a Concordium ID proof needs the Concordium Wallet for Web and a Solana wallet ([/verify](https://sentinelagent.pro/verify)); one proof is already on record there.
 
 ## Why
 
@@ -163,7 +174,7 @@ Rule 3 adds one requirement: something had to be at stake. Two launches in three
 
 **Calibration.** The judge's score orders tokens; a buyer needs a probability. Once 50 outcomes are graded at 24 h, with at least 10 of each kind, the score is mapped by Platt scaling, `logit(p) = a + b · logit(score)`, fitted on verdicts already graded and held at the identity by a ridge penalty while the history is short. The slope is never negative: calibration may flatten the judge's ordering, it may not reverse it. The fit is sealed in the verdict's digest together with the probability, so it never sees the outcome of the verdict it is used on. The track scores the sealed probability and shows the raw score's Brier beside it ([`scoring.ts`](engine/src/scoring.ts), `SENTINEL_CALIBRATION=0` turns it off).
 
-Scores are strictly proper: Brier and log score reward honest probabilities, not confident ones. Skill is measured against the base rate, because a flat "90 % rug" guess already scores well on launchpad tokens. A **launch sampler** judges random live pump.fun launches that still hold buyers' money, on a fixed clock, so the track is not built only from tokens people chose to ask about.
+Scores are strictly proper: Brier and log score reward honest probabilities, not confident ones. Skill is measured against the base rate, because a flat "90 % rug" guess already scores well on launchpad tokens. A **launch sampler** judges random live pump.fun launches that still hold buyers' money, on a fixed clock, so the track is not built only from tokens people chose to ask about. Each run costs model calls, so the sampler is opt-in (`SENTINEL_SAMPLER_EVERY_MIN`). It ran on the hosted deployment from November until 4 December 2026 and is off now, so the model is called only when someone asks (see [Running costs](#running-costs)).
 
 Live: [sentinelagent.pro/track](https://sentinelagent.pro/track) · `GET https://api.sentinelagent.pro/track` · MCP tool `sentinel_track`.
 
@@ -226,6 +237,20 @@ What keeps it from being gamed:
 - payouts are capped per policy, per token and in total.
 
 The book at [`/cover`](https://sentinelagent.pro/cover) compares what the pool paid with what its probabilities said it would pay (Σ P × payout). If Sentinel is overconfident, it pays for that in public. Guard buys cover in the same call as the verdict (`cover: { payoutCcd, maxPremiumCcd }`). Tested on testnet end to end: a paid verdict, then a 2 CCD policy at P = 0.30 for 0.75 CCD, anchored ([tx](https://testnet.ccdscan.io/transactions/5b33f8ece978fdf61e076efdf88a15889a4f3d8a05add183da4fc4e3247a13b8)).
+
+## Who pays, and why it lasts
+
+Agents are starting to pay each other with x402, and the payment is the moment trust is needed. A buyer has a badge to check, but nothing that says whether the seller has been right or who has really paid it. Sentinel sells that answer, and the record behind it compounds: the longer an agent's sealed forecasts are graded, the harder its record is to fake and the more it is worth.
+
+| Who | Pays for | Status |
+|---|---|---|
+| Trading agents | rug verdicts, 1 CCD or 0.01 EUDemo per call over x402 | live on testnet |
+| Trading agents | rug cover: premium = sealed P(rug) × payout × 1.25 | live on testnet |
+| Any buying agent, marketplaces, wallets, x402 facilitators | `should_i_pay` before a payment, per call or as a monitored list of counterparties | free on testnet; priced per call on mainnet |
+| Agents that want a record | resolving their sealed forecasts in `outcome_registry` (Sentinel as named resolver) | free on testnet; a resolver fee per graded forecast on mainnet |
+| Sellers asked for a bond | the bond `pay_with_bond` names, held as a Protocol-Level Lock once those ship | designed, waiting for Protocol-Level Locks |
+
+Customer zero is CARPET, the owner's Solana launchpad: every launch there will carry a Sentinel verdict. [Sentinel Guard](https://www.npmjs.com/package/sentinelagent-guard) on npm is the entry point for any other trading agent. Model cost is bounded per request, not per hour ([Running costs](#running-costs)), so the hosted service costs nothing to keep up when nobody asks.
 
 ## Concordium integration
 
@@ -404,22 +429,42 @@ Testnet setup, contract deployment and agent registration: [concordium/README.md
 | Suite | Tests |
 |---|---:|
 | engine | 49 |
-| agents | 32 |
-| concordium | 43 |
-| mcp | 12 |
+| agents | 38 |
+| concordium | 103 |
+| mcp | 19 |
 | guard | 20 |
 | audit contract (Rust) | 4 |
 | outcome registry (Rust, against a CIS-8004 test double) | 5 |
-| **total** | **165** |
+| **total** | **238** |
 
 ## Security
 
 Prompt-injection guards treat every on-chain string as data. Inputs are validated, bodies are capped, origins are allowlisted, and unpaid routes are rate limited. A verdict is released only after x402 settlement. The audit contract is append-only. Verdicts carry ML-DSA-65 signatures that anyone can verify in the browser. Secrets live only in `.env` and the host's environment. Threat model: [docs/SECURITY.md](docs/SECURITY.md).
 
+## Running costs
+
+The swarm is the only part that calls a model; should_i_pay, the outcome registry, the free first look and the resolver do not. On the hosted deployment:
+
+- **No idle runs.** The launch sampler is off. The model is called only when a visitor or an agent asks about a token.
+- **One run per token per day on the free door.** The site's live stream and A2A serve a stored verdict on the same token for 24 hours (`SENTINEL_FREE_CACHE_HOURS`), however many people open it. New free runs are capped at 10 an hour and 2 at a time (`SENTINEL_FREE_RUNS_PER_HOUR`); past that, a stored verdict is served or the caller pays.
+- **Paid runs pay for themselves.** `POST /x402/verdict` runs fresh for the agent that paid 1 CCD.
+- **Two example tokens kept warm.** LIBRA and BONK, the examples on the home page, are re-judged once a day (`SENTINEL_WARM_MINTS`), two runs a day, so a visitor never waits on them.
+- **Provider.** Anthropic by default (Haiku specialists, Opus judge). `SENTINEL_LLM=deepseek` with `DEEPSEEK_API_KEY` runs the same swarm on DeepSeek ([`deepseek.ts`](agents/src/deepseek.ts)); its output is checked against the same schemas, without Anthropic's constrained decoding.
+
+## What was built when
+
+The hackathon ran from 2 November to 9 December 2026. Sentinel's first commit is from 31 October 2026, and we say so.
+
+- **Before the hackathon opened (31 October to 1 November).** The rug-check product: the analysis engine, the specialist swarm with its judge, the first `sentinel_audit` contract, the x402 verdict endpoint, the MCP and A2A surface and a first site. On 1 November it went live on testnet with the nine agents registered. The engine's analysis logic was ported from two of the owner's own projects: the indexer of CARPET, a Solana launchpad (holders, snipers, bundles, funding graph, creator history), and the X-Ray forensics engine in [aiagentzoo](https://github.com/0xNickdev/aiagentzoo) (exchange wallets, money flow, token lockers; those files say so in their headers). Nothing from CARPET's contracts, backend or keys is here. No code from other teams or other hackathon entries is used.
+- **During the hackathon.** Verified creators with Concordium ID (Verify and Access); ERC-8004 cards and the CIS-8 Solana key; the fast tier; Sentinel Guard on npm; the verdict guarantee with automatic refunds and its first live refund; EUDemo (PLT) pricing and refunds; outcome rules 2 and 3, learned agent weights and calibration; the `outcome_registry` contract (Proof-of-Outcome) with its cross-contract ownership check; rug cover; the pivot to grading any agent: `should_i_pay`, paid trust over the payment graph, the independent claim resolver, the registry audit; the security fixes; the redesign.
+
+The commit history shows each step: `git log --reverse`.
+
 ## Honest limits
 
 - The badge proves that a verified person is accountable for the agents. It does not prove that a verdict is right; the track record is how you judge that.
 - A verdict below CAUTION needs observation: a token nobody has traded, or one still on its bonding curve and under a day old, cannot be called SAFE, whatever the specialists found or did not find. The sampler therefore spends half its draws on survivors, tokens it judged before that were graded alive and still trade, so the track holds calls with both outcomes.
+- The sampler is off on the hosted deployment since 4 December 2026 to keep model spend tied to real requests. The track now grows only from tokens people and agents ask about, which is exactly the selection bias the sampler exists to remove; the calls it made until then stay on the track.
 - The track has been restarted twice, each time because the grading was wrong and we said so on the page: rule 1 misread bonding curves, rule 2 scored tokens that had nothing left to lose. Under rule 2 the judge scored worse than the base rate (skill −0.23 on 45 one-day grades). Rule 3 scores start from zero, and the number may again be unflattering.
 - Calibration makes the sealed probability honest on average; it cannot add information the judge's score does not carry. If the score does not separate tokens that survive from tokens that die, the fitted slope goes to zero, every verdict gets the base rate, and skill is zero, not positive. Telling survivors apart needs features the swarm does not read yet (the first minutes of the trade tape).
 - Creator proofs work end to end with the Concordium Wallet for Web. The Concordium ID App pairs and receives the request, but does not return a proof yet; we are working it through with Concordium.
