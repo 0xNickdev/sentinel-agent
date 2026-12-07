@@ -5,7 +5,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Hono } from 'hono';
-import { ATTEST_ALG, type SwarmEvent } from '@sentinel/agents';
+import { ATTEST_ALG, CLASSICAL_ALG, type SwarmEvent } from '@sentinel/agents';
+import { AGENT_KEYS_FORMAT, bindingStatement, type AgentKeys, type PqBinding } from './pqkey.js';
 import { SENTINEL_AGENT_KEYS, type SentinelAgentKey } from './agents-manifest.js';
 import { FreeBudgetError, type VerdictService } from './service.js';
 import { trackReport } from './track.js';
@@ -52,8 +53,36 @@ export function gatewayApp(o: GatewayOptions): Hono {
     return c.body(readFileSync(file), 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'public, max-age=300' });
   });
   app.get('/healthz', c => c.json({ ok: true, paywall: Boolean(o.paywall) }));
-  // Public keys: verify any Sentinel verdict offline (ML-DSA-65 over digest ‖ mint ‖ verdict ‖ score ‖ at).
-  app.get('/.well-known/sentinel-keys.json', c => c.json({ attestation: { alg: ATTEST_ALG, publicKey: o.service.keys.publicKeyHex, ephemeral: o.service.keys.ephemeral, context: 'sentinel.verdict/1' } }));
+  // Public keys: verify any Sentinel verdict offline (ML-DSA-65 over digest ‖ mint ‖ verdict ‖ score ‖ at), plus the
+  // Ed25519 half of the hybrid signature, each with the chain transaction that binds it to the ID-verified owner.
+  const readCard = <T>(name: string): T | null => { try { const f = join(o.cardsDir, name); return existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) as T : null; } catch { return null; } };
+  const keysView = () => {
+    const k = o.service.keys;
+    const pqBinding = readCard<PqBinding>('pq-binding.json');
+    const pqBound = pqBinding && pqBinding.statement === bindingStatement({ alg: ATTEST_ALG, publicKeyHex: k.publicKeyHex, owner: pqBinding.owner, agents: agentIdsFrom(readCard('registry.json')) }) ? pqBinding : null;
+    const cis8 = readCard<{ network: string; contract: { index: number; subindex: number }; owner: string; externalKey: { namespace: string; public_key_hex: string }; registerTx: string }>('cis8.json');
+    const classicalBound = k.classical && cis8?.externalKey.public_key_hex === k.classical.publicKeyHex ? cis8 : null;
+    return { k, pqBound, classicalBound, agents: agentIdsFrom(readCard('registry.json')) };
+  };
+  app.get('/.well-known/sentinel-keys.json', c => {
+    const { k, pqBound, classicalBound } = keysView();
+    return c.json({
+      attestation: { alg: ATTEST_ALG, publicKey: k.publicKeyHex, ephemeral: k.ephemeral, context: 'sentinel.verdict/1',
+        binding: pqBound ? { chain: `concordium:${pqBound.network}`, owner: pqBound.owner, statement: pqBound.statement, possession: pqBound.possession, tx: pqBound.tx, explorer: pqBound.explorer } : null },
+      classical: k.classical ? { alg: CLASSICAL_ALG, publicKey: k.classical.publicKeyHex, message: 'utf8("sentinel.verdict/1|") ‖ sha256(digest|mint|verdict|risk|at)',
+        binding: classicalBound ? { chain: `concordium:${classicalBound.network}`, registry: `CIS-8 <${classicalBound.contract.index},${classicalBound.contract.subindex}>`, owner: classicalBound.owner, namespace: classicalBound.externalKey.namespace, tx: classicalBound.registerTx } : null } : null,
+      hybrid: k.classical ? 'verdicts carry both signatures; accept one only if both verify' : null,
+    }, 200, { 'cache-control': 'public, max-age=300' });
+  });
+  // The same keys in a generic shape any agent can publish, so buyers (and should_i_pay) can tell who signs post-quantum.
+  app.get('/.well-known/agent-keys.json', c => {
+    const { k, pqBound, classicalBound, agents } = keysView();
+    const body: AgentKeys = { format: AGENT_KEYS_FORMAT, keys: [
+      { alg: ATTEST_ALG, publicKey: k.publicKeyHex, use: 'sign', ...(agents.length ? { agents } : {}), binding: pqBound ? { chain: `concordium:${pqBound.network}`, tx: pqBound.tx, statement: pqBound.statement, possession: pqBound.possession } : null },
+      ...(k.classical ? [{ alg: CLASSICAL_ALG, publicKey: k.classical.publicKeyHex, use: 'sign' as const, ...(agents.length ? { agents } : {}), binding: classicalBound ? { chain: `concordium:${classicalBound.network}`, tx: classicalBound.registerTx } : null }] : []),
+    ], note: 'Keys the agents listed sign their answers with. Post-quantum: ML-DSA-65 (FIPS 204). Details: https://github.com/0xNickdev/sentinel-agent/blob/main/docs/QUANTUM.md' };
+    return c.json(body, 200, { 'cache-control': 'public, max-age=300' });
+  });
 
   if (o.publicStream !== false) {
     // Live swarm for the site: one SSE stream per request, events as they happen, verdict last.
@@ -124,3 +153,9 @@ export const summary = (v: { mint: string; verdict: string; riskScore: number; c
     // the forecast the track scores: the sealed P(rugged at 24 h); absent on verdicts sealed before calibration
     probability: v.probability?.rug ?? null,
     outcomes: (v as { outcomes?: Array<{ horizon: number; rugged: boolean; void?: boolean }> }).outcomes?.map(o => ({ horizon: o.horizon, rugged: o.rugged, ...(o.void ? { void: true } : {}) })) ?? [] });
+
+/** Token ids of Sentinel's own agents, from cards/registry.json ({ gateway: { tokenId }, holders: { tokenId }, ... }). */
+export function agentIdsFrom(registry: unknown): number[] {
+  if (!registry || typeof registry !== 'object') return [];
+  return Object.values(registry as Record<string, unknown>).map(x => (x && typeof x === 'object' ? Number((x as { tokenId?: unknown }).tokenId) : NaN)).filter(n => Number.isInteger(n) && n > 0).sort((a, b) => a - b);
+}

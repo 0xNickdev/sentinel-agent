@@ -19,9 +19,23 @@ Sentinel is an oracle other agents pay and trust. The things worth attacking are
 
 ## Post-quantum attestation
 
-Every verdict is signed with **ML-DSA-65 (FIPS 204, Dilithium family)** via `@noble/post-quantum`, over `sha256(digest ‖ mint ‖ verdict ‖ riskScore ‖ at)` with the domain context `sentinel.verdict/1`. The public key is published at `/.well-known/sentinel-keys.json` and verification is `verifyVerdict()` in `@sentinel/agents`. Why this and not more: Concordium and Solana sign with Ed25519, which a large quantum computer would break; nothing we do can change the chains' key schemes. What we *can* make quantum-safe is the proof that a verdict came from Sentinel's judge, independent of any chain, verifiable offline, archived with the verdict. That is the honest scope of the claim "quantum-resistant verdict signatures". The seed lives in `SENTINEL_PQ_SEED`; without it the server uses an ephemeral key and says so.
+Every verdict carries a **hybrid signature** over `sha256(digest ‖ mint ‖ verdict ‖ riskScore ‖ at)`:
 
-Transport security (TLS) is the hosting layer's job and today's TLS is not post-quantum; when our host offers hybrid ML-KEM TLS (Cloudflare and others already do) we inherit it with no code change.
+- **ML-DSA-65** (FIPS 204), via `@noble/post-quantum`, with the domain context `sentinel.verdict/1`. The seed lives in `SENTINEL_PQ_SEED`. Without it the server uses an ephemeral key and says so.
+- **Ed25519**, by the key bound to the owner in the CIS-8 External Key Registry (`SENTINEL_SOLANA_KEY`, which holds no funds), over `sentinel.verdict/1|` followed by the same hash.
+
+Verifiers require both (`verifyVerdictHybrid()` in `@sentinel/agents`, `verify.mjs`, and the in-browser check). Forging a verdict therefore needs both schemes broken.
+
+Keys and bindings are published at `/.well-known/sentinel-keys.json` and, in a generic format other agents can adopt, at `/.well-known/agent-keys.json`:
+
+- The ML-DSA key is bound to the ID-verified owner account by a `registerData` statement that the account wrote and that the key itself signed (`scripts/pq-bind.ts`).
+- The Ed25519 key is bound through CIS-8.
+
+Why the claim stops there: Concordium and Solana sign transactions with Ed25519, which a large quantum computer would break. Nothing we do changes the chains' key schemes. What we *can* make quantum-safe is the proof that a verdict came from Sentinel's judge: independent of any chain, verifiable offline, and archived with the verdict.
+
+Transport: `api.sentinelagent.pro` and `sentinelagent.pro` negotiate TLS 1.3 with the hybrid `X25519MLKEM768` key exchange, provided by the hosts. That covers harvest-now-decrypt-later on the API.
+
+Full table of what is and is not post-quantum: [QUANTUM.md](QUANTUM.md).
 
 ## What we do not claim
 

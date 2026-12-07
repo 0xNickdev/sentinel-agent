@@ -65,7 +65,7 @@ export interface Verdict {
     liquidity?: { kind: string; lockedPct: number | null; quoteReserve: number | null; curveProgressPct: number | null };
   };
   models: { specialist: string; judge: string; engine: string };
-  attestation: { digest: string; concordiumTx: string | null; agentRegistry: string | null; signature?: { alg: string; publicKey: string; signature: string } };
+  attestation: { digest: string; concordiumTx: string | null; agentRegistry: string | null; signature?: { alg: string; publicKey: string; signature: string }; classicalSignature?: { alg: string; publicKey: string; signature: string } };
   timing: { totalMs: number; agentsMs: number; judgeMs: number };
   stored?: { at: number; auditSeq: number | null; auditExplorer: string | null };
   /** the sealed forecast: P(rugged at the horizon); absent on verdicts sealed before calibration */

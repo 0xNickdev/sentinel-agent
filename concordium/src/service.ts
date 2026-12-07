@@ -3,7 +3,7 @@
 // Streams swarm events to whoever is listening for the request.
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createLLM, CONSENSUS, detectVetoes, judgeToken, keysFromEnv, scoreToBand, signVerdict, type AttestationKeys, type LLM, type SwarmEvent, type SwarmOptions, type Verdict } from '@sentinel/agents';
+import { createLLM, CONSENSUS, detectVetoes, judgeToken, keysFromEnv, scoreToBand, signVerdict, signVerdictClassical, type AttestationKeys, type LLM, type SwarmEvent, type SwarmOptions, type Verdict } from '@sentinel/agents';
 import { SolanaAdapter, analyze, type CreatorProof, type LaunchEvent, type LaunchFeed, type Outcome, type TokenSnapshot } from '@sentinel/engine';
 import type { AuditClient } from './audit.js';
 import type { Account } from './chain.js';
@@ -238,6 +238,7 @@ export class VerdictService {
       }
     }
     v.attestation.signature = signVerdict(this.keys, v);
+    if (this.keys.classical) v.attestation.classicalSignature = signVerdictClassical(this.keys.classical, v);
     const stored: StoredVerdict = { ...v, stored: { at: Math.floor(Date.now() / 1000), auditSeq, auditExplorer } };
     this.remember(stored, true);
     for (const l of this.storedListeners) { try { l(stored); } catch (e) { this.o.log?.(`verdict listener failed: ${e instanceof Error ? e.message : String(e)}`); } }

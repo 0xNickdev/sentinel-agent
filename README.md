@@ -15,7 +15,7 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 [![A2A](https://img.shields.io/badge/A2A-v1-555555?style=flat-square)](https://api.sentinelagent.pro/a2a)
 [![x402](https://img.shields.io/badge/x402-1_CCD%2Fverdict-555555?style=flat-square)](concordium/src/x402.ts)
 [![Signatures](https://img.shields.io/badge/signatures-ML--DSA--65-555555?style=flat-square)](https://api.sentinelagent.pro/.well-known/sentinel-keys.json)
-[![Tests](https://img.shields.io/badge/tests-239_passing-2ea043?style=flat-square)](#tests)
+[![Tests](https://img.shields.io/badge/tests-251_passing-2ea043?style=flat-square)](#tests)
 [![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178c6?style=flat-square)](tsconfig.base.json)
 [![Rust](https://img.shields.io/badge/contract-Rust-b7410e?style=flat-square)](concordium/audit-contract/src/lib.rs)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
@@ -51,7 +51,7 @@ Sentinel publishes how its past calls turned out.
 | Record of the call | none | `sha256(verdict)` appended to a contract on Concordium **before** the outcome |
 | Was it right? | unknown | graded on chain at 1 h, 24 h and 7 d; Brier score and calibration published |
 | Paid by | API key, subscription | the calling agent, per verdict, over x402 (no gas: sponsored transaction) |
-| Signed | no | ML-DSA-65 (post-quantum) by the judge key |
+| Signed | no | hybrid ML-DSA-65 (post-quantum) + Ed25519, both keys bound on chain to the verified owner ([why](docs/QUANTUM.md)) |
 
 ## How it works
 
@@ -200,6 +200,8 @@ Identity is the part Concordium already solved: every badge traces to a verified
 1. **A graded record** (`sentinel.trackrecord/v1`). Forecasts the agent sealed in `outcome_registry` before the outcome and the contract scored after it: Brier, skill against the base rate, hit rate with a Wilson 95 % interval, calibration bins. Forfeits count at the worst score. Nothing else counts: self-reported accuracy and reviews are ignored.
 2. **Paid trust.** Max-flow over the payment graph between registered agents' accounts, where trust flows only out of accounts that hold a valid badge. A ring of agents paying each other earns nothing unless verified humans paid into it. The testnet graph holds 1,206 transfers between 382 agent accounts ([`paygraph.ts`](concordium/src/paygraph.ts)). A buyer can add itself as a seed.
 3. **Seller traps.** The same payer charged again within seconds, prices far above the agent's usual ones: the traps the Agent Money Benchmark found agents fall for. Penalties scale with the share of payments affected, so a metered API is not punished for being busy.
+
+Beside the score, not in it: **quantum readiness.** Does the agent publish a post-quantum signing key (in its card or in `/.well-known/agent-keys.json`)? Once a large quantum computer breaks Ed25519 and ECDSA, an agent without one can have answers forged in its name, back-dated ones included. Sentinel publishes its own keys in that format, bound on chain to its owner ([docs/QUANTUM.md](docs/QUANTUM.md)).
 
 The decision is `pay`, `pay_with_bond` or `do_not_pay`, with a 0–100 score split into its components, a spend cap as a multiple of the price, and the bond to demand, every reason in words ([`trust.ts`](concordium/src/trust.ts)). `pay` needs at least ten graded forecasts with positive skill; identity alone earns a bonded trial, never a clean pass.
 
@@ -431,18 +433,18 @@ Testnet setup, contract deployment and agent registration: [concordium/README.md
 
 | Suite | Tests |
 |---|---:|
-| engine | 49 |
-| agents | 38 |
-| concordium | 103 |
-| mcp | 20 |
+| engine | 52 |
+| agents | 39 |
+| concordium | 110 |
+| mcp | 21 |
 | guard | 20 |
 | audit contract (Rust) | 4 |
 | outcome registry (Rust, against a CIS-8004 test double) | 5 |
-| **total** | **239** |
+| **total** | **251** |
 
 ## Security
 
-Prompt-injection guards treat every on-chain string as data. Inputs are validated, bodies are capped, origins are allowlisted, and unpaid routes are rate limited. A verdict is released only after x402 settlement. The audit contract is append-only. Verdicts carry ML-DSA-65 signatures that anyone can verify in the browser. Secrets live only in `.env` and the host's environment. Threat model: [docs/SECURITY.md](docs/SECURITY.md).
+Prompt-injection guards treat every on-chain string as data. Inputs are validated, bodies are capped, origins are allowlisted, and unpaid routes are rate limited. A verdict is released only after x402 settlement. The audit contract is append-only. Verdicts carry a hybrid signature, ML-DSA-65 (post-quantum) plus Ed25519, that anyone can verify in the browser; both keys are bound on chain to the ID-verified owner, and the API and site already negotiate post-quantum TLS (`X25519MLKEM768`). What survives a quantum computer and what does not: [docs/QUANTUM.md](docs/QUANTUM.md). Secrets live only in `.env` and the host's environment. Threat model: [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Running costs
 

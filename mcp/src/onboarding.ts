@@ -144,7 +144,7 @@ Commit a sealed forecast to the outcome_registry contract (testnet <13060,0>) fo
 - riskScore 0-100 is read as P(rug) x 100 when the verdict is graded.
 - vetoes are deterministic facts (for example a live mint authority) that override the vote.
 - attestation.digest is the sha256 anchored on Concordium; attestation.concordiumTx is the transaction.
-- Verify offline: public key at ${o.baseUrl}/.well-known/sentinel-keys.json, context sentinel.verdict/1.
+- Verify offline: hybrid signature, ML-DSA-65 (post-quantum, context sentinel.verdict/1) plus Ed25519; keys and their on-chain bindings at ${o.baseUrl}/.well-known/sentinel-keys.json. Accept a verdict only if both verify.
 - A creator with a Concordium ID proof (verified human, 18+, no personal data) shows the flag verified_creator.
 
 ## Prompt for your agent

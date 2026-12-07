@@ -161,7 +161,7 @@ export function bootstrapFromEnv(root: string, log: (m: string) => void = m => c
   const outcomeContract = existsSync(outcomeFile) ? (JSON.parse(readFileSync(outcomeFile, 'utf8')) as { contract: { index: number; subindex: number } }).contract : null;
   const judgeId = agents.judge;
   const trust = network === 'devnet' || process.env.SENTINEL_TRUST === '0' ? null : new TrustService({
-    network, cardsDir, log,
+    network, cardsDir, stateDir: dataDir, log,
     outcomes: outcomeContract ? new OutcomeClient({ client: nodeClient(network, process.env.CONCORDIUM_NODE), network, contract: outcomeContract, log }) : null,
     outcomeContractLabel: outcomeContract ? `outcome_registry <${outcomeContract.index},${outcomeContract.subindex}>` : 'outcome_registry',
     ...(typeof judgeId === 'number' ? { extraForecasts: () => sealedVerdictForecasts(service.all(), judgeId, HORIZONS.d1, OUTCOME_RULE), extraSourceLabel: 'Sentinel verdicts anchored in sentinel_audit before the outcome' } : {}),

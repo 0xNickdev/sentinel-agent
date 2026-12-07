@@ -132,7 +132,7 @@ export default async function DocsPage() {
         </Doc>
 
         <Doc id="verify" title="Verify a verdict">
-          <p>Two independent proofs. On-chain: the stored verdict JSON must hash to the digest in the Concordium record. Offline: the ML-DSA-65 (FIPS 204) signature over <span className="mono">sha256(digest ‖ mint ‖ verdict ‖ score ‖ at)</span> with context <span className="mono">sentinel.verdict/1</span>, public key at <span className="mono">/.well-known/sentinel-keys.json</span>. Post-quantum by design: the chains sign with Ed25519, the proof that a verdict came from Sentinel does not depend on it. Every audit record has a button that runs this check in your browser.{a?.attestation ? ` Current key: ${a.attestation.alg}, ${a.attestation.publicKey.slice(0, 16)}…` : ""}</p>
+          <p>Two independent proofs. On-chain: the stored verdict JSON must hash to the digest in the Concordium record. Offline: the ML-DSA-65 (FIPS 204) signature over <span className="mono">sha256(digest ‖ mint ‖ verdict ‖ score ‖ at)</span> with context <span className="mono">sentinel.verdict/1</span>, public key at <span className="mono">/.well-known/sentinel-keys.json</span>. Post-quantum by design: the chains sign with Ed25519, the proof that a verdict came from Sentinel does not depend on it. Since 5 Dec 2026 each verdict also carries an Ed25519 signature by the CIS-8-bound key (a hybrid: accept only if both verify), and both keys are bound on chain to the verified owner. Every audit record has a button that runs this check in your browser.{a?.attestation ? ` Current key: ${a.attestation.alg}, ${a.attestation.publicKey.slice(0, 16)}…` : ""}</p>
         </Doc>
       </div>
     </div>

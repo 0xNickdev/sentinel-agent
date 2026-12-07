@@ -1,10 +1,10 @@
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
-import { rugToken, verifyVerdict } from '@sentinel/agents';
-import { VerdictService } from '@sentinel/concordium';
+import { classicalKeyFromSeed, keysFromSeed, randomSeedHex, rugToken, verifyVerdict, verifyVerdictHybrid } from '@sentinel/agents';
+import { VerdictService, bindingStatement, signPossession } from '@sentinel/concordium';
 import { sentinelApp } from '../src/app.js';
 import { rateLimit } from '../src/hardening.js';
 import { fakeLLM } from './fake-llm.js';
@@ -41,6 +41,30 @@ describe('edge hardening', () => {
     expect(verifyVerdict({ ...v, verdict: 'SAFE' }, v.attestation.signature, keys.attestation.publicKey)).toBe(false);
     const agents = await (await app.request('/api/agents')).json() as { agents: unknown[] };
     expect(agents.agents).toHaveLength(9);
+  });
+
+  it('signs hybrid when an Ed25519 key is set, and publishes both keys with their on-chain bindings', async () => {
+    const pq = keysFromSeed(randomSeedHex()), ed = classicalKeyFromSeed(randomSeedHex());
+    const service = new VerdictService({ rpcUrl: 'http://127.0.0.1:1', keys: { ...pq, classical: ed }, llm: fakeLLM({ holders: 90, snipers: 90, funding: 90, creator: 90, contract: 90, market: 90, flows: 90 }, { verdict: 'DANGER', riskScore: 90 }) });
+    const rug = rugToken(); service.seed(rug);
+    const cardsDir = mkdtempSync(join(tmpdir(), 'c-'));
+    const owner = '4XB5Fr1jgcp9SuqTQQwyfiY7L6CncUQuvG1dY83ASpN9S4ZDhh', tx = 'ab'.repeat(32);
+    writeFileSync(join(cardsDir, 'registry.json'), JSON.stringify({ gateway: { tokenId: 981 }, judge: { tokenId: 982 } }));
+    const statement = bindingStatement({ alg: 'ML-DSA-65', publicKeyHex: pq.publicKeyHex, owner, agents: [981, 982] });
+    writeFileSync(join(cardsDir, 'pq-binding.json'), JSON.stringify({ network: 'testnet', owner, alg: 'ML-DSA-65', statement, possession: signPossession(pq.secretKey, statement), tx, explorer: 'x', at: 'now' }));
+    writeFileSync(join(cardsDir, 'cis8.json'), JSON.stringify({ network: 'testnet', contract: { index: 12801, subindex: 0 }, owner, externalKey: { namespace: 'solana:x', public_key_hex: ed.publicKeyHex }, registerTx: 'cd'.repeat(32) }));
+    const app = sentinelApp({ service, cardsDir, network: 'testnet', baseUrl: 'https://s.example', rateLimitPerMinute: 0 });
+    const keys = await (await app.request('/.well-known/sentinel-keys.json')).json() as { attestation: { publicKey: string; binding: { tx: string; statement: string } }; classical: { publicKey: string; binding: { tx: string } } };
+    expect(keys.attestation.binding).toMatchObject({ tx, statement });
+    expect(keys.classical).toMatchObject({ publicKey: ed.publicKeyHex, binding: { tx: 'cd'.repeat(32) } });
+    const ak = await (await app.request('/.well-known/agent-keys.json')).json() as { format: string; keys: { alg: string; agents: number[] }[] };
+    expect(ak.format).toBe('agent-keys/v1');
+    expect(ak.keys.map(k => [k.alg, k.agents])).toEqual([['ML-DSA-65', [981, 982]], ['Ed25519', [981, 982]]]);
+    const v = await (await app.request('/x402/verdict', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ mint: rug.mint }) })).json() as Parameters<typeof verifyVerdict>[0] & { attestation: { signature: Parameters<typeof verifyVerdict>[1]; classicalSignature: Parameters<typeof verifyVerdictHybrid>[2] } };
+    expect(verifyVerdictHybrid(v, v.attestation.signature, v.attestation.classicalSignature, { pq: pq.publicKeyHex, classical: ed.publicKeyHex })).toBe(true);
+    // A binding written for another key is not served as this key's binding.
+    writeFileSync(join(cardsDir, 'pq-binding.json'), JSON.stringify({ network: 'testnet', owner, alg: 'ML-DSA-65', statement: statement.replace(/sha256:\w+/, 'sha256:' + '0'.repeat(64)), possession: '', tx, explorer: 'x', at: 'now' }));
+    expect((await (await app.request('/.well-known/sentinel-keys.json')).json() as { attestation: { binding: unknown } }).attestation.binding).toBeNull();
   });
 
   it('streams swarm events over SSE and ends with the verdict', async () => {

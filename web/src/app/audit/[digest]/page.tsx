@@ -215,7 +215,7 @@ export default async function AuditRecord({ params }: { params: Promise<{ digest
             {v.attestation.signature && <Row k={`Signature (${v.attestation.signature.alg})`} v={<span className="mono text-xs break-all">{short(v.attestation.signature.signature, 28)}</span>} />}
           </dl>
           <div className="mt-5 flex flex-wrap items-center gap-2">
-            {v.attestation.signature && <VerifySignature verdict={{ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, at: v.at, attestation: { digest: v.attestation.digest } }} signature={v.attestation.signature} />}
+            {v.attestation.signature && <VerifySignature verdict={{ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, at: v.at, attestation: { digest: v.attestation.digest } }} signature={v.attestation.signature} classical={v.attestation.classicalSignature ?? null} />}
             <Link href={`/?mint=${v.mint}&fresh=1&n=${v.at}`} className="pill pill-ghost">Re-run fresh</Link>
             <CopyButton text={JSON.stringify(raw, null, 2)} label="Copy record JSON" />
           </div>

@@ -12,8 +12,9 @@ for line in open('.env'):
     k, v = line.split('=', 1)
     env[k.strip()] = v.split(' #')[0].strip().strip('"').strip("'")
 # Only what the API needs. The owner and payer keys stay on this machine: the server receives payments at the owner
-# address (CONCORDIUM_PAY_TO) and never signs as the owner.
-want = ['ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY', 'SENTINEL_LLM', 'SOLANA_RPC_URL', 'SOLANA_RPC_URL_SHYFT', 'SHYFT_GRPC_URL', 'SHYFT_GRPC_TOKEN', 'SENTINEL_PQ_SEED', 'CONCORDIUM_NETWORK', 'CONCORDIUM_NODE',
+# address (CONCORDIUM_PAY_TO) and never signs as the owner. SENTINEL_SOLANA_KEY is the Ed25519 half of the hybrid
+# verdict signature (bound to the owner in CIS-8); it holds no funds.
+want = ['ANTHROPIC_API_KEY', 'DEEPSEEK_API_KEY', 'SENTINEL_LLM', 'SOLANA_RPC_URL', 'SOLANA_RPC_URL_FALLBACK', 'SOLANA_RPC_URL_SHYFT', 'SHYFT_GRPC_URL', 'SHYFT_GRPC_TOKEN', 'SENTINEL_PQ_SEED', 'SENTINEL_SOLANA_KEY', 'CONCORDIUM_NETWORK', 'CONCORDIUM_NODE',
         'CONCORDIUM_SUBMITTER_ADDRESS', 'CONCORDIUM_SUBMITTER_KEY', 'CONCORDIUM_SPONSOR_ADDRESS', 'CONCORDIUM_SPONSOR_KEY',
         'SENTINEL_JUDGE_EFFORT', 'SENTINEL_SPECIALIST_MODEL', 'SENTINEL_JUDGE_MODEL', 'SENTINEL_SAMPLER_EVERY_MIN', 'SENTINEL_SAMPLER_PER_DAY', 'SENTINEL_FREE_RUNS_PER_HOUR', 'SENTINEL_FREE_CACHE_HOURS', 'SENTINEL_WARM_MINTS']
 sets = {k: env[k] for k in want if env.get(k)}

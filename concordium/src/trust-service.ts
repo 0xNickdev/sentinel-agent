@@ -6,6 +6,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { collectPaymentGraph, type PaymentGraph } from './paygraph.js';
 import type { Forecast, OutcomeChain } from './outcomes.js';
+import { quantumReadiness, type QuantumReadiness } from './pqkey.js';
 import { callRegistryTool, type Network } from './registry.js';
 import { listAllAgents, type AuditSummary, type RegistryAgent } from './registry-audit.js';
 import type { StoredVerdict } from './service.js';
@@ -14,6 +15,8 @@ import { buildEdges, decide, paidTrust, trackRecord, trapSignals, type Edge, typ
 export interface TrustServiceOptions {
   network: Exclude<Network, 'devnet'>;
   cardsDir: string;
+  /** writable directory for refreshed files (the image's cards dir is read-only in production); read first when present */
+  stateDir?: string;
   /** the outcome_registry contract, read-only use */
   outcomes?: OutcomeChain | null;
   outcomeContractLabel?: string;
@@ -37,6 +40,8 @@ export interface Assessment {
   /** flow traced from the `buyer` account alone: shown to the buyer, never part of the score */
   paidTrustFromBuyer: PaidTrust | null;
   traps: TrapSignals | null;
+  /** does it sign its answers with a post-quantum key: read from its card and /.well-known/agent-keys.json, not scored */
+  quantum: QuantumReadiness;
   decision: ShouldIPay;
   price: { microCcd: number | null; spendCapMicroCcd: number | null; bondMicroCcd: number | null };
   evidence: { graphAt: string | null; graphPayments: number; graphTruncatedAccounts: number; seeds: number; buyer: string | null; auditAt: string | null; forecastsSource: string };
@@ -96,7 +101,13 @@ export class TrustService {
   constructor(private readonly o: TrustServiceOptions) { this.loadFiles(); }
 
   private now() { return this.o.now?.() ?? Date.now(); }
-  private file(kind: 'payment-graph' | 'registry-audit') { return join(this.o.cardsDir, `${kind}-${this.o.network}.json`); }
+  /** The refreshed copy in stateDir when there is one, else the copy shipped in cards/. */
+  private file(kind: 'payment-graph' | 'registry-audit') {
+    const name = `${kind}-${this.o.network}.json`;
+    if (this.o.stateDir && existsSync(join(this.o.stateDir, name))) return join(this.o.stateDir, name);
+    return join(this.o.cardsDir, name);
+  }
+  private writeTarget(kind: 'payment-graph') { return join(this.o.stateDir ?? this.o.cardsDir, `${kind}-${this.o.network}.json`); }
 
   /** (Re)load the graph and the audit written by the scripts; seeds = owners holding a valid badge. */
   loadFiles(): void {
@@ -132,9 +143,9 @@ export class TrustService {
           this.o.log?.(`trust · graph refresh discarded: ${g.failed ?? 0} of ${g.accounts} histories failed, ${g.payments.length} payments vs ${this.graph?.payments.length ?? 0} before`);
           return;
         }
-        const tmp = `${this.file('payment-graph')}.tmp`;
+        const target = this.writeTarget('payment-graph'), tmp = `${target}.tmp`;
         writeFileSync(tmp, JSON.stringify(g) + '\n');
-        renameSync(tmp, this.file('payment-graph'));
+        renameSync(tmp, target);
         this.graph = g; this.edges = buildEdges(g.payments);
         this.o.log?.(`trust · payment graph refreshed: ${g.payments.length} payments, ${this.edges.length} edges`);
       } catch (e) { this.o.log?.(`trust · graph refresh failed: ${e instanceof Error ? e.message : e}`); }
@@ -182,6 +193,17 @@ export class TrustService {
     return this.forecastsLoading;
   }
 
+  private readonly pq = new Map<number, { r: QuantumReadiness; uri: string | null; at: number }>();
+  /** Post-quantum readiness, re-read at most every 10 min per agent (or when its card URI changes). */
+  private async quantum(tokenId: number, uri: string | null): Promise<QuantumReadiness> {
+    const c = this.pq.get(tokenId);
+    if (c && c.uri === uri && this.now() - c.at < 10 * 60_000) return c.r;
+    const r = await quantumReadiness(tokenId, uri, this.o.fetch ? { fetch: this.o.fetch } : {});
+    if (this.pq.size > 5_000) this.pq.clear();
+    this.pq.set(tokenId, { r, uri, at: this.now() });
+    return r;
+  }
+
   private async badge(owner: string, tokenId: number): Promise<BadgeEntry> {
     const cached = this.badges.get(owner)?.get(tokenId);
     if (cached && this.now() - cached.at < 10 * 60_000) return cached;
@@ -226,9 +248,10 @@ export class TrustService {
   async assess(tokenId: number, opts: { buyer?: string; priceMicroCcd?: number } = {}): Promise<Assessment> {
     const a = await this.agent(tokenId);
     const accounts = a ? [...new Set([a.owner_account, a.agent_wallet].filter((x): x is string => !!x))] : [];
-    const [badge, forecasts] = await Promise.all([
+    const [badge, forecasts, quantum] = await Promise.all([
       a && a.status === 'Active' ? this.badge(a.owner_account, tokenId) : Promise.resolve<BadgeEntry>({ valid: null, cardMatches: null, issues: [], at: this.now() }),
       this.allForecasts().catch(e => { this.o.log?.(`trust · forecasts unavailable: ${e instanceof Error ? e.message : e}`); return [] as Forecast[]; }),
+      a ? this.quantum(tokenId, a.agent_uri) : Promise.resolve<QuantumReadiness>({ ready: null, alg: null, source: null, bindingTx: null, hybrid: false, scored: false, reason: 'not registered' }),
     ]);
     const onChain = this.onChainRecord(tokenId, forecasts, accounts);
     const elsewhere = this.extraRecord(tokenId, this.o.extraForecasts?.() ?? []);
@@ -241,7 +264,9 @@ export class TrustService {
     const trust = a && this.graph ? paidTrust(this.edges, seeds, accounts) : null;
     const fromBuyer = a && this.graph && opts.buyer ? paidTrust(this.edges, [opts.buyer], accounts) : null;
     const traps = a && this.graph ? trapSignals(this.graph.payments, accounts) : null;
-    const decision = decide({ registered: !!a, active: a?.status === 'Active', badgeValid: badge.valid, cardMatches: badge.cardMatches, record, trust, traps });
+    const decided = decide({ registered: !!a, active: a?.status === 'Active', badgeValid: badge.valid, cardMatches: badge.cardMatches, record, trust, traps });
+    // Reported beside the score, never in it: Q-day has not come, and a buyer weighs it against how long it keeps the answer.
+    const decision = a && a.status === 'Active' ? { ...decided, reasons: [...decided.reasons, quantum.reason] } : decided;
     const price = opts.priceMicroCcd ?? null;
     const body = {
       format: 'sentinel.should-i-pay/v1' as const,
@@ -249,7 +274,7 @@ export class TrustService {
       agent: { tokenId, registered: !!a, status: a?.status ?? null, owner: a?.owner_account ?? null, wallet: a?.agent_wallet ?? null, uri: a?.agent_uri ?? null },
       badge: { valid: badge.valid, cardMatches: badge.cardMatches, issues: badge.issues },
       trackRecord: onChain, sealedElsewhere: elsewhere,
-      paidTrust: trust, paidTrustFromBuyer: fromBuyer, traps, decision,
+      paidTrust: trust, paidTrustFromBuyer: fromBuyer, traps, quantum, decision,
       price: { microCcd: price, spendCapMicroCcd: price == null ? null : price * decision.spendCapMultiple, bondMicroCcd: price == null ? null : Math.round(price * decision.bondShare) },
       evidence: { graphAt: this.graph?.at ?? null, graphPayments: this.graph?.payments.length ?? 0, graphTruncatedAccounts: this.graph?.truncated ?? 0, seeds: seeds.length, buyer: opts.buyer ?? null, auditAt: this.audit?.at ?? null, forecastsSource: this.o.outcomeContractLabel ?? 'outcome_registry' },
       at: new Date(this.now()).toISOString(),

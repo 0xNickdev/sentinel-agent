@@ -14,16 +14,23 @@
 //   3. the audit contract <13039,0> on Concordium testnet holds the same digest, mint, verdict
 //      and risk score at the sequence number the verdict names, read straight from a public node;
 //   4. the anchoring transaction is finalized, succeeded, and updated that contract;
-//   5. each outcome grade the API reports matches the grade the contract holds.
+//   5. each outcome grade the API reports matches the grade the contract holds;
+//   6. hybrid: the Ed25519 half verifies too (verdicts signed since 5 Dec 2026 carry both);
+//   7. both keys are bound on chain to the account that owns the agents: the ML-DSA key by a
+//      registerData statement it also signed, the Ed25519 key through the CIS-8 External Key Registry,
+//      and that account holds agent 981 in the Concordium Agent Registry (CIS-8004 balanceOf).
 // It sends no transaction and holds no key.
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey, verify as edVerify } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { credentials } from '@grpc/grpc-js';
-import { ContractAddress, ContractName, EntrypointName, ReceiveName, ReturnValue, TransactionHash, affectedContracts, deserializeReceiveReturnValue, getTransactionRejectReason, serializeUpdateContractParameters } from '@concordium/web-sdk';
+import { AccountAddress, ContractAddress, ContractName, Parameter, EntrypointName, ReceiveName, ReturnValue, TransactionHash, affectedContracts, deserializeReceiveReturnValue, getTransactionRejectReason, serializeUpdateContractParameters } from '@concordium/web-sdk';
 import { ConcordiumGRPCNodeClient } from '@concordium/web-sdk/nodejs';
 import { ml_dsa65 } from '@noble/post-quantum/ml-dsa.js';
 
 const AUDIT = { index: 13039n, subindex: 0n };
+const CIS8 = { index: 12801n, subindex: 0n };
+const REGISTRY = { index: 12802n, subindex: 0n }; // CIS-8004, the Concordium Agent Registry on testnet
+const PQ_BINDING_CONTEXT = new TextEncoder().encode('sentinel.pqkey/1');
 const CONTRACT = 'sentinel_audit';
 const CONTEXT = new TextEncoder().encode('sentinel.verdict/1');
 
@@ -70,6 +77,42 @@ async function view(entrypoint, param) {
   return deserializeReceiveReturnValue(rv.buffer.slice(rv.byteOffset, rv.byteOffset + rv.byteLength), schema, ContractName.fromString(CONTRACT), EntrypointName.fromString(entrypoint));
 }
 
+const finalized = async hash => { const st = await client.getBlockItemStatus(TransactionHash.fromHexString(hash)); return st.status === 'finalized' && !getTransactionRejectReason(st.outcome.summary) ? st.outcome.summary : null; };
+/** registerData payloads are CBOR text strings: 0x60+len, 0x78 len, or 0x79 len16, then UTF-8. */
+const cborText = hex => { const b = Buffer.from(hex, 'hex'); const h = b[0]; const off = h >= 0x60 && h < 0x78 ? 1 : h === 0x78 ? 2 : h === 0x79 ? 3 : -1; return off < 0 ? null : b.subarray(off).toString('utf8'); };
+async function holdsAgent(account, tokenId) {
+  const id = Buffer.alloc(8); id.writeBigUInt64LE(BigInt(tokenId));
+  const param = Buffer.concat([Buffer.from([1, 0, 8]), id, Buffer.from([0]), Buffer.from(AccountAddress.fromBase58(account).decodedAddress)]);
+  const r = await client.invokeContract({ contract: ContractAddress.create(REGISTRY.index, REGISTRY.subindex), method: ReceiveName.fromString('CIS-8004.balanceOf'), parameter: Parameter.fromBuffer(param) });
+  return r.tag === 'success' && r.returnValue && Buffer.from(ReturnValue.toBuffer(r.returnValue)).toString('hex') === '010001';
+}
+async function checkBindings(keys) {
+  const b = keys.attestation?.binding;
+  if (!b) { fail('the ML-DSA key names no on-chain binding'); return; }
+  const s = await finalized(b.tx);
+  check(s && s.transactionType === 'registerData', `ML-DSA key binding ${b.tx.slice(0, 12)}… is a finalized registerData`, `binding ${b.tx} is not a finalized registerData`);
+  if (!s) return;
+  const owner = s.sender.toString();
+  const onChain = cborText(s.dataRegistered.data);
+  const keyHash = createHash('sha256').update(Buffer.from(keys.attestation.publicKey, 'hex')).digest('hex');
+  check(onChain === b.statement, 'the statement on chain is the one published', `chain holds "${onChain}"`);
+  check(onChain?.startsWith(`sentinel.pqkey/1|ML-DSA-65|sha256:${keyHash}|owner:${owner}|`), 'it names this ML-DSA key, and the account that wrote it as owner', 'statement does not name this key and its sender');
+  let pos = false;
+  try { pos = ml_dsa65.verify(Buffer.from(b.possession, 'hex'), createHash('sha256').update(onChain).digest(), Buffer.from(keys.attestation.publicKey, 'hex'), { context: PQ_BINDING_CONTEXT }); } catch { /* invalid */ }
+  check(pos, 'the ML-DSA key signed the same statement: both sides agree', 'possession signature does not verify');
+  const agents = /\|agents:(\d+)/.exec(onChain ?? '')?.[1];
+  if (agents) check(await holdsAgent(owner, agents), `${owner.slice(0, 8)}… holds agent ${agents} in the Concordium Agent Registry`, `${owner} does not hold agent ${agents}`);
+  info(`https://testnet.ccdscan.io/transactions/${b.tx}`);
+
+  const c = keys.classical?.binding;
+  if (!keys.classical) return;
+  if (!c) { fail('the Ed25519 key names no on-chain binding'); return; }
+  const cs = await finalized(c.tx);
+  const touched = cs ? affectedContracts(cs).some(x => x.index === CIS8.index && x.subindex === CIS8.subindex) : false;
+  const carries = cs ? JSON.stringify(cs.events ?? [], (_, x) => (typeof x === 'bigint' ? String(x) : x)).includes(keys.classical.publicKey) : false;
+  check(touched && carries && cs.sender.toString() === owner, `Ed25519 key bound by the same account in CIS-8 <12801,0> (${c.tx.slice(0, 12)}…)`, `Ed25519 binding ${c.tx} does not bind this key from ${owner}`);
+}
+
 try {
   if (FILE) digest = JSON.parse(readFileSync(FILE, 'utf8')).attestation?.digest;
   if (!digest) {
@@ -97,6 +140,16 @@ try {
     let valid = false;
     try { valid = ml_dsa65.verify(Buffer.from(sig.signature, 'hex'), msg, Buffer.from(keys.attestation.publicKey, 'hex'), { context: CONTEXT }); } catch { /* invalid */ }
     check(valid, 'ML-DSA-65 signature verifies over digest | mint | verdict | risk | time', 'signature does not verify');
+
+    // 6. hybrid: the classical half, same message with the domain tag in front (Ed25519 has no context parameter)
+    const ed = v.attestation?.classicalSignature;
+    if (!ed) info('no Ed25519 half: signed before hybrid signing began (5 Dec 2026), ML-DSA-65 alone');
+    else {
+      check(keys.classical && ed.publicKey === keys.classical.publicKey, 'Ed25519 key is the one published beside the ML-DSA key', 'Ed25519 key differs from the published one');
+      let edValid = false;
+      try { edValid = edVerify(null, Buffer.concat([Buffer.from('sentinel.verdict/1|'), msg]), createPublicKey({ key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from(ed.publicKey, 'hex')]), format: 'der', type: 'spki' }), Buffer.from(ed.signature, 'hex')); } catch { /* invalid */ }
+      check(edValid, 'Ed25519 signature verifies too: hybrid, forging it needs both schemes broken', 'Ed25519 signature does not verify');
+    }
   }
 
   // 3. the contract's own record
@@ -133,6 +186,9 @@ try {
     }
     info(`https://testnet.ccdscan.io/transactions/${tx}`);
   }
+
+  // 7. the keys, bound on chain to the account that owns the agents
+  await checkBindings(keys);
 } catch (e) {
   fail(e instanceof Error ? e.message : String(e)); if (process.env.DEBUG) console.error(e);
 }

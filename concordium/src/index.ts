@@ -18,3 +18,4 @@ export * from './trust.js';
 export * from './paygraph.js';
 export * from './trust-service.js';
 export * from './claims.js';
+export * from './pqkey.js';

@@ -1,6 +1,6 @@
 # Proof: what happened on chain
 
-Each row is a real Concordium testnet transaction made by the running service, not by a test script. Every one was read again on 4 Dec 2026 from the public node `grpc.testnet.concordium.com:20000` (`getBlockItemStatus`): finalized and successful. Times are block times (UTC).
+Each row is a real Concordium testnet transaction made by the running service, not by a test script. Every one was read again on 4 Dec 2026 (the key binding on 5 Dec) from the public node `grpc.testnet.concordium.com:20000` (`getBlockItemStatus`): finalized and successful. Times are block times (UTC).
 
 To check a verdict yourself, without trusting this page or our API, see [Check it yourself](#check-it-yourself).
 
@@ -40,11 +40,12 @@ The reference forecaster, agent **1696**, with its own account and owner, has 71
 |---|---|---|---|
 | Sentinel's Solana key is bound to its verified owner in the CIS-8 External Key Registry, 4 Nov 16:40. | [`1b417162…`](https://testnet.ccdscan.io/transactions/1b41716219aa7fb7b458afcffc8c7a1a48ae5dea7f0449ef33a42ae6b06305c3) | An update of CIS-8 `<12801,0>` binding key `3QtXHL…` to the owner account. | — |
 | The gateway agent (981) points at that key, 4 Nov 16:43. | [`9fe34921…`](https://testnet.ccdscan.io/transactions/9fe3492198e1ba20b14519db272324caee991a490b535f3864885a970d4d5e2b) | An update touching `<12801,0>` and `<12802,0>`. | — |
+| Sentinel's post-quantum verdict key (ML-DSA-65) is bound to the same owner, 5 Dec 06:24. The key signed the same statement, so both sides agree. Since then each verdict also carries an Ed25519 signature by the CIS-8 key: a hybrid. | [`71ea1565…`](https://testnet.ccdscan.io/transactions/71ea1565b9953e5a7255f4fe27cd0d653a23a03fc400cc2d8eeb15e113496a01) | A `registerData` from the owner account: `sentinel.pqkey/1\|ML-DSA-65\|sha256:<key hash>\|owner:…\|agents:981-989`. | The key itself (1,952 bytes): it is published at [`/.well-known/sentinel-keys.json`](https://api.sentinelagent.pro/.well-known/sentinel-keys.json), and `verify.mjs` checks its hash against the chain. Why it matters: [QUANTUM.md](QUANTUM.md). |
 | A token creator proved "18 or older" with Concordium ID, 2 Nov: request anchored, then the verification audit anchored. | request [`ee0d8763…`](https://testnet.ccdscan.io/transactions/ee0d87637495ac2b95d8057e36eac894889b6de2aa9a5264955aaa5eb0267937) · audit [`39fc901e…`](https://testnet.ccdscan.io/transactions/39fc901e8062e886df4473926424e65a050f8de4ea204330d8f5cae6ed6e5823) | Two `registerData` transactions (CCDVRA, CCDVAA). | The person: no name, no date of birth, no document. Only the proven statement. |
 
 ## Check it yourself
 
-`verify.mjs` checks one verdict end to end and trusts nothing Sentinel says about it. It recomputes the digest with its own code, verifies the ML-DSA-65 signature against the published key, reads the record and every grade straight from the contract on a public node, and confirms the anchoring transaction.
+`verify.mjs` checks one verdict end to end and trusts nothing Sentinel says about it. It recomputes the digest with its own code, verifies both halves of the hybrid signature (ML-DSA-65 and Ed25519) against the published keys, reads the record and every grade straight from the contract on a public node, confirms the anchoring transaction, and checks on chain that both keys are bound to the account that holds the agents.
 
 ```bash
 git clone https://github.com/0xNickdev/sentinel-agent && cd sentinel-agent && npm ci

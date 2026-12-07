@@ -178,6 +178,8 @@ export interface Verdict {
     agentRegistry: string | null;
     /** post-quantum signature (ML-DSA-65) by the judge key over digest ‖ mint ‖ verdict ‖ score ‖ at */
     signature?: { alg: 'ML-DSA-65'; publicKey: string; signature: string };
+    /** hybrid half: Ed25519 by the CIS-8-bound key over the same message (domain-prefixed); verifiers require both */
+    classicalSignature?: { alg: 'Ed25519'; publicKey: string; signature: string };
   };
   timing: { totalMs: number; agentsMs: number; judgeMs: number };
   timeline: TimelineEntry[];

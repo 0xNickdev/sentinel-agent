@@ -30,6 +30,7 @@ interface ShouldIPay {
   paidTrust: { flow: number; inbound: number; reachableShare: number; payers: number; seeds: number } | null;
   paidTrustFromBuyer?: { flow: number; inbound: number; reachableShare: number; payers: number; seeds: number } | null;
   traps: { repeatCharges: number; aboveQuote: number; inbound: number } | null;
+  quantum?: { ready: boolean | null; alg: string | null; hybrid: boolean; bindingTx: string | null };
   decision: { decision: Decision; score: number; spendCapMultiple: number; bondShare: number; reasons: string[]; components: { record: number; paid: number; identity: number; penalties: number } };
   price: { microCcd: number | string | null; spendCapMicroCcd: number | string | null; bondMicroCcd: number | string | null };
   evidence: { graphAt: string | number | null; graphPayments: number | null; seeds: number | null; buyer?: string | null; auditAt: string | number | null; forecastsSource: string | null };
@@ -200,6 +201,7 @@ function Result({ d }: { d: ShouldIPay }) {
         <Card title="Score breakdown">
           {([["Record", c.record, 45], ["Paid trust", c.paid, 25], ["Identity", c.identity, 30], ["Penalties", Math.abs(c.penalties), 50]] as const).map(([k, v, max]) => <Bar key={k} label={k} v={v} max={max} bad={k === "Penalties"} />)}
           <div className="mt-4 text-[11px] mono text-fg-4">badge {d.badge.valid ? "valid" : "not valid"} · card {d.badge.cardMatches ? "matches" : "does not match"}{d.badge.issues.length > 0 && ` · ${d.badge.issues.join(", ")}`}</div>
+          {d.quantum && <div className="mt-1 text-[11px] mono text-fg-4">post-quantum · {d.quantum.ready === true ? <span className="text-accent">{d.quantum.alg}{d.quantum.hybrid ? " + Ed25519 hybrid" : ""}{d.quantum.bindingTx ? " · key bound on chain" : ""}</span> : d.quantum.ready === false ? "no PQ signing key published" : "unknown"} · not scored</div>}
         </Card>
         <Card title="Reasons">
           <ul className="space-y-2 text-sm text-fg-2 leading-relaxed list-disc pl-4">{d.decision.reasons.length ? d.decision.reasons.map((x, i) => <li key={i}>{x}</li>) : <li>No reasons returned.</li>}</ul>

@@ -9,4 +9,4 @@ export { marketStats, type MarketStats } from './market.js';
 export { FIXTURES, cleanToken, rugToken, type FixtureName } from './fixtures.js';
 export { loadEnv, modelConfig, llmProvider, DEFAULTS, DEEPSEEK_DEFAULTS } from './env.js';
 export { DeepSeekLLM, createLLM, extractJson } from './deepseek.js';
-export { ATTEST_ALG, keysFromSeed, keysFromEnv, randomSeedHex, signVerdict, verifyVerdict, attestationMessage, type AttestationKeys, type Signature } from './attest.js';
+export { ATTEST_ALG, CLASSICAL_ALG, keysFromSeed, keysFromEnv, classicalKeyFromSeed, randomSeedHex, signVerdict, signVerdictClassical, verifyVerdict, verifyVerdictClassical, verifyVerdictHybrid, attestationMessage, type AttestationKeys, type ClassicalKey, type ClassicalSignature, type Signature } from './attest.js';

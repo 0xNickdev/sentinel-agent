@@ -60,7 +60,7 @@ export function VerdictStamp({ verdict: raw, onRerun, onNew }: { verdict: Verdic
           {v.attestation.signature && <span className="mono text-xs text-fg-3">· {v.attestation.signature.alg} signed</span>}
           {v.attestation.concordiumTx ? <a className="mono text-xs text-fg hover:text-accent" href={ccdscanTx(v.attestation.concordiumTx)} target="_blank" rel="noreferrer">· on-chain record {short(v.attestation.concordiumTx, 6)} ↗</a> : <span className="mono text-xs text-fg-4">· audit anchor pending</span>}
         </div>
-        {v.attestation.signature && <div className="mt-4"><VerifySignature verdict={{ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, at: v.at, attestation: { digest: v.attestation.digest } }} signature={v.attestation.signature} /></div>}
+        {v.attestation.signature && <div className="mt-4"><VerifySignature verdict={{ mint: v.mint, verdict: v.verdict, riskScore: v.riskScore, at: v.at, attestation: { digest: v.attestation.digest } }} signature={v.attestation.signature} classical={v.attestation.classicalSignature ?? null} /></div>}
         <div className="mt-4 flex flex-wrap gap-2">
           <Link href={record} className="pill">Open audit record</Link>
           <button onClick={onRerun} className="pill pill-ghost">Re-run fresh</button>
