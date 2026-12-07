@@ -2,7 +2,7 @@ export * from './types.js';
 export { analyze, THRESHOLDS, holderStats, sniperStats, bundleStats, linkedStats, creatorStats, contractStats, flowStats, deriveFlags, baselineScore } from './signals/index.js';
 export { verdictDigest } from './digest.js';
 export { SolanaAdapter, type AdapterOptions } from './solana/adapter.js';
-export { fetchMarket, marketFromPairs, liquidityFromMarket } from './solana/dexscreener.js';
+export { fetchMarket, marketFromPairs, liquidityFromMarket, exitLiquidityUsd } from './solana/dexscreener.js';
 export { exchangeOf, knownExchangeCount } from './solana/exchanges.js';
 export { LaunchFeed, PUMP_FUN_PROGRAM, decodePumpCreate, launchesFromUpdate, type LaunchEvent, type LaunchFeedOptions } from './solana/geyser.js';
 export { traceOutflows, summarizeFlows, heliusKeyFrom, FLOW_DEFAULTS, type OutflowOptions, type TraceWallet } from './solana/outflows.js';

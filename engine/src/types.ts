@@ -63,8 +63,10 @@ export interface MarketData {
   priceUsd: number | null;
   /** price in the quote asset (SOL on a launchpad curve); absent on records made before it was kept */
   priceNative?: number | null;
-  /** USD liquidity summed over all pairs */
+  /** USD a seller can exit into, summed over pairs: the quote side of each pool, not the token side (see exitLiquidityUsd) */
   liquidityUsd: number;
+  /** the aggregator's own total, both sides at each pair's price, before outlier pairs are dropped */
+  reportedLiquidityUsd?: number;
   fdvUsd: number | null;
   volume24hUsd: number;
   txns24h: number;
