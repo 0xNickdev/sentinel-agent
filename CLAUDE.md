@@ -1,6 +1,6 @@
 # Sentinel — accountable anti-rug agent swarm on Concordium
 
-Hackathon entry: Encode × Concordium "Make your Agents Accountable" (2 Nov – 9 Dec 2026, submissions close Wed 9 Dec 23:59 UTC). Standalone product, separate from CARPET (the owner's Solana launchpad at carpet.money, repo ../carpet-redesign). Nothing from CARPET's contracts, backend, keys or deploys lives here; only analysis logic was ported into `engine/`.
+Hackathon entry: Encode × Concordium "Make your Agents Accountable" (2 Nov – 9 Dec 2026, submissions close Wed 9 Dec 23:59 UTC). Standalone product. Nothing from the owner's other projects' contracts, backend, keys or deploys lives here; only analysis logic was ported into `engine/`. Do not name the owner's other products in this repo.
 
 ## Owner & working style
 - Russian-speaking founder; reply in Russian, keep English in code and docs.
@@ -16,7 +16,7 @@ Concordium components used (judging rewards depth): Concordium ID / Verify and A
 - `docs/BRIEF.md` — the hackathon brief, dates, judging, submission list
 - `docs/CONCEPT.md` — product concept, architecture, swarm design, demo flow, path to production
 - `docs/research/` — research notes (Concordium stack, agent frameworks, competitors, design references)
-- `engine/` — TypeScript analysis engine (holders, snipers, bundles, funding graph, creator history, authorities), chain-agnostic core + Solana adapter; ported from CARPET's indexer
+- `engine/` — TypeScript analysis engine (holders, snipers, bundles, funding graph, creator history, authorities), chain-agnostic core + Solana adapter; ported from the owner's earlier Solana indexer
 - `agents/` — swarm orchestrator: specialist agents, consensus, verdict schema
 - `concordium/` — registry registration, ID proofs, x402 server, audit contract (Rust, concordium-std)
 - `mcp/` — MCP + A2A surface for other agents

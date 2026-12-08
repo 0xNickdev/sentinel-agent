@@ -147,7 +147,7 @@ inView('.card', (el) => { animate(el, { opacity: [0,1], y: [24,0] }, { duration:
 
 ## 4. Type and colour tokens
 
-**Display: Doto (Google Fonts, variable: `wght` 100-900, `ROND` 0-100).** It is the only genuine dot-matrix family on Google Fonts, so a "sibling" would have to be a pixel font (Silkscreen, Press Start 2P, Micro 5), which reads as retro-gaming rather than instrument display. Recommendation: **reuse Doto, differentiate by configuration** so CARPET and Sentinel feel like one family but not twins: Sentinel uses `ROND 0` (square, forensic dots), weight 800-900 for verdicts, 500 for numerals; check what CARPET sets and take the opposite end of `ROND`. (I could not verify CARPET's settings from here.)
+**Display: Doto (Google Fonts, variable: `wght` 100-900, `ROND` 0-100).** It is the only genuine dot-matrix family on Google Fonts, so a "sibling" would have to be a pixel font (Silkscreen, Press Start 2P, Micro 5), which reads as retro-gaming rather than instrument display. Recommendation: **reuse Doto, differentiate by configuration** so Sentinel and the owner's other product feel like one family but not twins: Sentinel uses `ROND 0` (square, forensic dots), weight 800-900 for verdicts, 500 for numerals; check what the sibling product sets and take the opposite end of `ROND`.
 
 **Text: Geist.** **Mono: Geist Mono** (same designer, matched metrics, used for logs/code/hashes).
 

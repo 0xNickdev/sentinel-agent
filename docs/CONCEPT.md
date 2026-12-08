@@ -48,7 +48,6 @@ Consensus rule: hard-fail flags (authorities live, honeypot extension, LP pullab
 5. Across chains: Sentinel's Solana key resolves through CIS-8 to the verified owner and through the gateway's external reference to the agent and its badge; each agent's registry metadata carries its graded track record.
 
 ## Path to production
-- First customer: CARPET (carpet.money) shows Sentinel verdicts on every token page.
 - Then: Telegram scanners and trading bots (MCP/x402 ready), other launchpads, wallets.
 - Mainnet: Agent Registry + badge on Concordium mainnet, x402 with PLT stablecoin, sponsored transactions so human users never touch CCD; LEI/company identity for the operating entity.
 

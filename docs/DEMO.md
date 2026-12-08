@@ -11,7 +11,7 @@ Everything the judges see must be real: live mainnet data, real model calls, rea
 | 0:50–1:40 | The verdict | Verdict stamp, judge brief (headline, decisive fact, action), scorecard, advocate vs rebuttal, transcript replay | Facts are code, judgement is the model. The advocate argued the other side; the judge answered with numbers. |
 | 1:40–2:15 | Accountable | Agent cards → click badge → Concordium Agent Registry check; audit record → CCDScan transaction; "Verify signature in browser" turns green | A verified human owns every agent. Every verdict is hashed into an append-only contract and signed post-quantum. |
 | 2:15–2:40 | Agents pay agents | Terminal: MCP client demo buys a verdict: 402 → sponsored CCD payment → verdict JSON, CCDScan link to the payment | Any agent calls Sentinel over MCP or A2A and pays per verdict with x402 on Concordium, no API keys. |
-| 2:40–2:50 | Close | Repo, site, path to production (CARPET as customer zero, mainnet registry, PLT stablecoin) | |
+| 2:40–2:50 | Close | Repo, site, path to production (mainnet registry, PLT stablecoin, the refund pool as a lock) | |
 
 ## Pre-flight (day of recording)
 
