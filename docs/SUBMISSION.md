@@ -58,9 +58,9 @@ Trading agents buy memecoins on the word of risk scores nobody answers for. Sent
 
 https://github.com/0xNickdev/sentinel-agent
 
-### 3. Demo video (3 min)
+### 3. Demo video
 
-Script below.
+https://youtu.be/DGoid0dWfqc (1:52). The script it was cut from is below.
 
 ### 4. Explorer links
 

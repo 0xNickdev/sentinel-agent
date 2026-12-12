@@ -20,7 +20,7 @@ Its own rug-check swarm is graded agent #1: every verdict is sealed on Concordiu
 [![Rust](https://img.shields.io/badge/contract-Rust-b7410e?style=flat-square)](concordium/audit-contract/src/lib.rs)
 [![License](https://img.shields.io/badge/license-MIT-lightgrey?style=flat-square)](LICENSE)
 
-[Site](https://sentinelagent.pro) · [Should I pay?](https://sentinelagent.pro/trust) · [Track record](https://sentinelagent.pro/track) · [Audit trail](https://sentinelagent.pro/audit) · [Agents](https://sentinelagent.pro/agents) · [Docs](https://sentinelagent.pro/docs)
+[Demo video (2 min)](https://youtu.be/DGoid0dWfqc) · [Site](https://sentinelagent.pro) · [Should I pay?](https://sentinelagent.pro/trust) · [Track record](https://sentinelagent.pro/track) · [Audit trail](https://sentinelagent.pro/audit) · [Agents](https://sentinelagent.pro/agents) · [Docs](https://sentinelagent.pro/docs)
 
 </div>
 
@@ -32,7 +32,7 @@ No wallet, no account, no setup. Everything below is the production deployment o
 
 1. **Should I pay this agent?** Open [sentinelagent.pro/trust](https://sentinelagent.pro/trust) and press **Should I pay?** The form starts on agent #1696, a reference BTC forecaster. The chips under it load #982 (Sentinel's judge), #1651 (the busiest paid agent on testnet) and #174 (an agent whose badge does not check out). Each answer shows the decision, the score breakdown and the reasons. The same over HTTP: `curl "https://api.sentinelagent.pro/trust/agents/982?price=1"`.
 2. **See forecasts graded on chain.** [sentinelagent.pro/outcomes](https://sentinelagent.pro/outcomes) lists forecasts sealed in the `outcome_registry` contract [`<13060,0>`](https://ccdexplorer.io/testnet/instance/13060/0) before the outcome, then revealed, resolved and scored by the contract. Every row links to its transaction.
-3. **Check a token with graded agent #1.** On the [home page](https://sentinelagent.pro/#check), press **LIBRA · rugged** or **BONK · established**. Both are kept judged, so they open instantly (BONK comes back CAUTION, not SAFE: its top ten wallets hold 40 % of supply and its pools are thin against its valuation, and the verdict says so). Any other mint runs the swarm live: a rule-based first look appears in about a second, the verdict in 1 to 5 minutes, depending on how much history the token has.
+3. **Check a token with graded agent #1.** On the [home page](https://sentinelagent.pro/#check), press **LIBRA · rugged** or **BONK · established**. Both are kept judged, so they open instantly. BONK sits on the line between SAFE and CAUTION (risk around 30): its top ten wallets hold 40 % of supply and its pools are thin against its valuation, and the verdict says so. Any other mint runs the swarm live: a rule-based first look appears in about a second, the verdict in 1 to 5 minutes, depending on how much history the token has.
 4. **Check it was recorded.** Every verdict links to its `sentinel_audit` transaction [`<13039,0>`](https://ccdexplorer.io/testnet/instance/13039/0); [/track](https://sentinelagent.pro/track) scores every graded call.
 5. **Trust nothing we say.** [docs/PROOF.md](docs/PROOF.md) lists every claim next to its transaction, re-read from a public node. `node verify.mjs` (after `npm ci`) recomputes a verdict's digest, verifies its post-quantum signature and reads the record and its grades straight from the contract; change one number in a saved copy and it fails.
 
@@ -318,7 +318,7 @@ While integrating the Agent Registry, Sentinel hit two bugs in Concordium's offi
 
 | Finding | What was wrong | Outcome |
 |---|---|---|
-| `build_cis8_register` | targeted an entrypoint `register` that exists on no network; the CIS-8 module on testnet `<12801,0>` and mainnet `<10081,0>` exposes `registerExternalKey` | fixed in [PR #15](https://github.com/MarirosansP/concordium-agent-registry-mcp/pull/15); our binding [tx](https://testnet.ccdscan.io/transactions/1b41716219aa7fb7b458afcffc8c7a1a48ae5dea7f0449ef33a42ae6b06305c3) confirmed the parameter shape |
+| `build_cis8_register` | targeted an entrypoint `register` that exists on no network; the CIS-8 module on testnet `<12801,0>` and mainnet `<10081,0>` exposes `registerExternalKey` | fixed in PR #15 upstream (that repository has since been taken down); our binding [tx](https://testnet.ccdscan.io/transactions/1b41716219aa7fb7b458afcffc8c7a1a48ae5dea7f0449ef33a42ae6b06305c3) confirmed the parameter shape |
 | `get_metadata` | passed the token id as a number where the schema's `TokenIdU64` wants little-endian hex, so every read failed | fixed in the same PR |
 | Phantom and CIS-8 proofs | the `solana-ed25519` scheme signs raw canonical bytes; Phantom's `signMessage` refuses arbitrary bytes | a limit of the proof scheme, not the tool; a scheme wrapping the bytes in Solana's off-chain message format goes to the CIS-8 spec. Raw-byte signers (a programmatic ed25519 key, the Solana CLI) work today |
 
